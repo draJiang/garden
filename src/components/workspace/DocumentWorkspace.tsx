@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Layers, PanelLeft } from "lucide-react";
+import { Download, Layers, PanelLeft } from "lucide-react";
 import { ArticleView } from "@/components/article/ArticleView";
 import { Button } from "@/components/ui/button";
 import {
   WhiteboardView,
+  type WhiteboardExportState,
   type WhiteboardViewHandle,
 } from "@/components/whiteboard/WhiteboardView";
 import type { MentionTarget, PostDocument } from "@/lib/types";
@@ -34,16 +35,25 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
   const [mobilePane, setMobilePane] = React.useState<"article" | "whiteboard">(
     "article",
   );
-  const [activatedFilename, setActivatedFilename] = React.useState<
+  const [desktopActivatedFilename, setDesktopActivatedFilename] =
+    React.useState<string | null>(null);
+  const [mobileActivatedFilename, setMobileActivatedFilename] = React.useState<
     string | null
   >(null);
+  const [desktopExportState, setDesktopExportState] =
+    React.useState<WhiteboardExportState | null>(null);
+  const [mobileExportState, setMobileExportState] =
+    React.useState<WhiteboardExportState | null>(null);
   const splitContainerRef = React.useRef<HTMLDivElement | null>(null);
   const desktopWhiteboardRef = React.useRef<WhiteboardViewHandle>(null);
   const mobileWhiteboardRef = React.useRef<WhiteboardViewHandle>(null);
 
   React.useEffect(() => {
     setMobilePane("article");
-    setActivatedFilename(null);
+    setDesktopActivatedFilename(null);
+    setMobileActivatedFilename(null);
+    setDesktopExportState(null);
+    setMobileExportState(null);
   }, [post.slug]);
 
   const handleDesktopMention = React.useCallback((target: MentionTarget) => {
@@ -58,13 +68,25 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
   const leftPaneStyle = { flex: `${splitRatio} 1 0%` };
   const rightPaneStyle = { flex: `${1 - splitRatio} 1 0%` };
   const isMobileWhiteboard = mobilePane === "whiteboard";
-  const displayedWhiteboardFilename =
-    post.whiteboard?.filename ?? activatedFilename;
-  const hasVisibleWhiteboard = Boolean(displayedWhiteboardFilename);
+  const desktopWhiteboardFilename =
+    post.whiteboard?.filename ?? desktopActivatedFilename;
+  const mobileWhiteboardFilename =
+    post.whiteboard?.filename ?? mobileActivatedFilename;
+  const hasMobileWhiteboard = Boolean(mobileWhiteboardFilename);
+  const desktopExportLabel =
+    desktopExportState?.label ??
+    (desktopWhiteboardFilename
+      ? `Export ${desktopWhiteboardFilename}`
+      : "Export whiteboard");
+  const mobileExportLabel =
+    mobileExportState?.label ??
+    (mobileWhiteboardFilename
+      ? `Export ${mobileWhiteboardFilename}`
+      : "Export whiteboard");
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Mobile titlebar (< md): [Menu] Active Post Title [Whiteboard toggle] */}
+      {/* Mobile titlebar (< md): [Menu] Active Post Title [Export?] [Whiteboard toggle] */}
       <header className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border bg-muted/30 px-2 md:hidden">
         <Button
           type="button"
@@ -79,6 +101,28 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
         <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground select-none">
           {post.title}
         </span>
+        {isMobileWhiteboard && mobileWhiteboardFilename ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            onClick={() => mobileWhiteboardRef.current?.exportCanvas()}
+            aria-label={mobileExportLabel}
+            title={mobileExportLabel}
+            className="relative shrink-0 gap-1.5 text-muted-foreground hover:text-foreground"
+          >
+            <Download className="size-3.5" />
+            <span className="hidden text-[11px] font-medium sm:inline">
+              Export
+            </span>
+            {mobileExportState?.isDirty ? (
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-board-selection"
+              />
+            ) : null}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="ghost"
@@ -98,7 +142,7 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
           )}
         >
           <Layers className="size-4" />
-          {hasVisibleWhiteboard && !isMobileWhiteboard ? (
+          {hasMobileWhiteboard && !isMobileWhiteboard ? (
             <span
               aria-hidden="true"
               className="absolute right-1 top-1 size-1.5 rounded-full bg-board-selection"
@@ -126,7 +170,8 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
             postTitle={post.title}
             postSlug={post.slug}
             mentions={post.mentions}
-            onWhiteboardActivated={setActivatedFilename}
+            onWhiteboardActivated={setMobileActivatedFilename}
+            onExportStateChange={setMobileExportState}
           />
         </div>
       </div>
@@ -206,18 +251,40 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
           style={rightPaneStyle}
           className="flex h-full min-w-0 flex-col overflow-hidden"
         >
-          <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-3 text-xs text-muted-foreground select-none">
-            <Layers className="size-3.5 shrink-0" />
-            {displayedWhiteboardFilename ? (
-              <span
-                title={displayedWhiteboardFilename}
-                className="truncate font-mono text-xs font-medium text-foreground/85"
+          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 pl-3 pr-2 text-xs text-muted-foreground select-none">
+            <div className="flex min-w-0 items-center gap-2">
+              <Layers className="size-3.5 shrink-0" />
+              {desktopWhiteboardFilename ? (
+                <span
+                  title={desktopWhiteboardFilename}
+                  className="truncate font-mono text-xs font-medium text-foreground/85"
+                >
+                  {desktopWhiteboardFilename}
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground/75">Empty</span>
+              )}
+            </div>
+            {desktopWhiteboardFilename ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="compact"
+                onClick={() => desktopWhiteboardRef.current?.exportCanvas()}
+                aria-label={desktopExportLabel}
+                title={desktopExportLabel}
+                className="relative shrink-0 gap-1.5 text-muted-foreground hover:text-foreground"
               >
-                {displayedWhiteboardFilename}
-              </span>
-            ) : (
-              <span className="text-xs text-muted-foreground/75">Empty</span>
-            )}
+                <Download className="size-3.5" />
+                <span className="text-[11px] font-medium">Export</span>
+                {desktopExportState?.isDirty ? (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-board-selection"
+                  />
+                ) : null}
+              </Button>
+            ) : null}
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
             <WhiteboardView
@@ -226,7 +293,8 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
               postTitle={post.title}
               postSlug={post.slug}
               mentions={post.mentions}
-              onWhiteboardActivated={setActivatedFilename}
+              onWhiteboardActivated={setDesktopActivatedFilename}
+              onExportStateChange={setDesktopExportState}
             />
           </div>
         </div>

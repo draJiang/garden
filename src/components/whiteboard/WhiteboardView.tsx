@@ -2,17 +2,13 @@
 
 import * as React from "react";
 import {
-  Download,
   ExternalLink,
   FileText,
   Maximize,
   Minus,
   MousePointer2,
   Plus,
-  Redo2,
-  RotateCcw,
   Type,
-  Undo2,
 } from "lucide-react";
 import {
   applyBoardEdit,
@@ -66,12 +62,19 @@ import type {
 
 const MAX_HISTORY_STEPS = 50;
 
+export interface WhiteboardExportState {
+  isDirty: boolean;
+  label: string;
+}
+
 export interface WhiteboardViewHandle {
   /**
    * Locate an existing card matching `target`, or insert it into the current
    * viewport (initializing an interactive board first if none exists).
    */
   openMention(target: MentionTarget): "focused" | "inserted";
+  /** Export the current whiteboard as a `.canvas` file or `.zip` bundle. */
+  exportCanvas(): void;
 }
 
 export interface WhiteboardViewProps {
@@ -80,6 +83,7 @@ export interface WhiteboardViewProps {
   postSlug?: string;
   mentions?: MentionCatalog;
   onWhiteboardActivated?: (filename: string) => void;
+  onExportStateChange?: (state: WhiteboardExportState | null) => void;
   ref?: React.Ref<WhiteboardViewHandle>;
 }
 
@@ -255,6 +259,7 @@ interface WhiteboardSessionProps {
   postTitle?: string;
   mentions?: MentionCatalog;
   initialMention?: MentionTarget | null;
+  onExportStateChange?: (state: WhiteboardExportState | null) => void;
   ref?: React.Ref<WhiteboardViewHandle>;
 }
 
@@ -263,6 +268,7 @@ function WhiteboardSession({
   postTitle,
   mentions,
   initialMention,
+  onExportStateChange,
   ref,
 }: WhiteboardSessionProps) {
   const { resolvedTheme } = useTheme();
@@ -285,7 +291,9 @@ function WhiteboardSession({
     [whiteboard.canvas],
   );
 
-  const initialInsertedCardIdRef = React.useRef<string | null>(null);
+  const initialFocusRef = React.useRef<{ id: string; enter: boolean } | null>(
+    null,
+  );
 
   const [state, setState] = React.useState<SessionState>(() => {
     if (initialMention) {
@@ -294,7 +302,7 @@ function WhiteboardSession({
         initialMention,
       );
       if (existingId) {
-        initialInsertedCardIdRef.current = existingId;
+        initialFocusRef.current = { id: existingId, enter: false };
         return { entries: [initialEntry], index: 0, localRevision: 0 };
       }
       const { entry, card } = buildInsertedMentionEntry(
@@ -303,7 +311,7 @@ function WhiteboardSession({
         null,
         mentions,
       );
-      initialInsertedCardIdRef.current = card.id;
+      initialFocusRef.current = { id: card.id, enter: true };
       return {
         entries: [initialEntry, entry],
         index: 1,
@@ -344,10 +352,18 @@ function WhiteboardSession({
   const exportLabel = formatCanvasExportLabel(exportPlan, isDirty);
 
   React.useEffect(() => {
-    const initialCardId = initialInsertedCardIdRef.current;
-    if (!initialCardId) return;
-    initialInsertedCardIdRef.current = null;
-    viewerRef.current?.focusCard(initialCardId);
+    onExportStateChange?.({ isDirty, label: exportLabel });
+  }, [exportLabel, isDirty, onExportStateChange]);
+
+  React.useEffect(() => {
+    const initialFocus = initialFocusRef.current;
+    if (!initialFocus) return;
+    initialFocusRef.current = null;
+    viewerRef.current?.focusCard(initialFocus.id, {
+      mode: "center",
+      animate: false,
+      enter: initialFocus.enter,
+    });
   }, []);
 
   React.useEffect(() => {
@@ -520,7 +536,10 @@ function WhiteboardSession({
       const active = currentRef.current;
       const existingId = findCardIdForMention(active.scene, target);
       if (existingId) {
-        viewerRef.current?.focusCard(existingId);
+        viewerRef.current?.focusCard(existingId, {
+          mode: "center",
+          animate: true,
+        });
         return "focused";
       }
 
@@ -534,21 +553,35 @@ function WhiteboardSession({
       currentRef.current = entry;
       handleChange(entry.scene, edit);
       if (viewport) {
-        viewerRef.current?.selectCard(card.id);
+        viewerRef.current?.focusCard(card.id, {
+          mode: "reveal",
+          animate: true,
+          enter: true,
+        });
       } else {
-        viewerRef.current?.focusCard(card.id);
+        viewerRef.current?.focusCard(card.id, {
+          mode: "center",
+          animate: false,
+          enter: true,
+        });
       }
       return "inserted";
     },
     [handleChange, mentions],
   );
 
+  const handleExport = React.useCallback(() => {
+    const payload = buildCanvasExportPayload(exportPlan);
+    triggerDownload(payload.filename, payload.mimeType, payload.bytes);
+  }, [exportPlan]);
+
   React.useImperativeHandle(
     ref,
     () => ({
       openMention,
+      exportCanvas: handleExport,
     }),
-    [openMention],
+    [openMention, handleExport],
   );
 
   const handleBoardReference = React.useCallback(
@@ -592,21 +625,6 @@ function WhiteboardSession({
         : prev,
     );
   }, []);
-
-  const handleReset = React.useCallback(() => {
-    setState((prev) => ({
-      entries: [initialEntry],
-      index: 0,
-      localRevision: prev.localRevision + 1,
-    }));
-    setCreationTool("select");
-    viewerRef.current?.fit();
-  }, [initialEntry]);
-
-  const handleExport = React.useCallback(() => {
-    const payload = buildCanvasExportPayload(exportPlan);
-    triggerDownload(payload.filename, payload.mimeType, payload.bytes);
-  }, [exportPlan]);
 
   const handleKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
@@ -667,69 +685,6 @@ function WhiteboardSession({
         onChange={handleChange}
         onZoomChange={setZoom}
       />
-
-      {/* Bottom-left editing history & export controls */}
-      <div
-        role="toolbar"
-        aria-label="Whiteboard actions"
-        className="pointer-events-auto absolute bottom-3 left-3 z-10 flex items-center gap-0.5 rounded-lg border border-border bg-background/90 p-1 shadow-xs backdrop-blur-sm"
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-compact"
-          disabled={!canUndo}
-          onClick={handleUndo}
-          aria-label="Undo"
-          title="Undo (⌘Z)"
-          className="text-muted-foreground hover:text-foreground"
-        >
-          <Undo2 className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-compact"
-          disabled={!canRedo}
-          onClick={handleRedo}
-          aria-label="Redo"
-          title="Redo (⇧⌘Z)"
-          className="text-muted-foreground hover:text-foreground"
-        >
-          <Redo2 className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-compact"
-          disabled={!isDirty}
-          onClick={handleReset}
-          aria-label="Reset whiteboard changes"
-          title="Reset changes"
-          className="text-muted-foreground hover:text-foreground"
-        >
-          <RotateCcw className="size-3.5" />
-        </Button>
-        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
-        <Button
-          type="button"
-          variant="ghost"
-          size="compact"
-          onClick={handleExport}
-          aria-label={exportLabel}
-          title={exportLabel}
-          className="relative gap-1.5 text-muted-foreground hover:text-foreground"
-        >
-          <Download className="size-3.5" />
-          <span className="hidden text-[11px] font-medium sm:inline">Export</span>
-          {isDirty ? (
-            <span
-              aria-hidden="true"
-              className="size-1.5 rounded-full bg-board-selection"
-            />
-          ) : null}
-        </Button>
-      </div>
 
       {/* Bottom-right creation tool & camera zoom controls */}
       <div
@@ -795,7 +750,7 @@ function WhiteboardSession({
           type="button"
           variant="ghost"
           size="icon-compact"
-          onClick={() => viewerRef.current?.fit()}
+          onClick={() => viewerRef.current?.fit({ animate: true })}
           aria-label="Fit board"
           title="Fit board"
           className="text-muted-foreground hover:text-foreground"
@@ -820,6 +775,7 @@ export function WhiteboardView({
   postSlug,
   mentions,
   onWhiteboardActivated,
+  onExportStateChange,
   ref,
 }: WhiteboardViewProps) {
   const sessionRef = React.useRef<WhiteboardViewHandle>(null);
@@ -833,6 +789,12 @@ export function WhiteboardView({
   }, [postSlug, whiteboard]);
 
   const activeWhiteboard = whiteboard ?? ephemeral?.whiteboard ?? null;
+
+  React.useEffect(() => {
+    if (!activeWhiteboard) {
+      onExportStateChange?.(null);
+    }
+  }, [activeWhiteboard, onExportStateChange]);
 
   React.useImperativeHandle(
     ref,
@@ -854,6 +816,9 @@ export function WhiteboardView({
         setEphemeral({ whiteboard: created, initialMention: target });
         onWhiteboardActivated?.(filename);
         return "inserted";
+      },
+      exportCanvas() {
+        sessionRef.current?.exportCanvas();
       },
     }),
     [onWhiteboardActivated, postSlug],
@@ -880,6 +845,7 @@ export function WhiteboardView({
       postTitle={postTitle}
       mentions={mentions}
       initialMention={whiteboard ? null : ephemeral?.initialMention ?? null}
+      onExportStateChange={onExportStateChange}
     />
   );
 }
