@@ -15,6 +15,7 @@ import {
   Undo2,
 } from "lucide-react";
 import {
+  applyBoardEdit,
   BoardViewer,
   type BoardCreationTool,
   type BoardEdit,
@@ -28,22 +29,46 @@ import { Button } from "@/components/ui/button";
 import {
   applyBoardEditToCanvas,
   canvasToBoardScene,
+  createMentionCardId,
+  findCardIdForMention,
   isCanvasCardMeta,
+  mentionTargetToCard,
   serializeJsonCanvas,
 } from "@/lib/canvas-adapter";
+import {
+  computeMentionInsertFrame,
+  resolveMentionTarget,
+} from "@/lib/mentions";
 import {
   clearStoredWhiteboard,
   loadStoredWhiteboard,
   saveStoredWhiteboard,
   subscribeWhiteboardStorage,
 } from "@/lib/whiteboard-storage";
-import type { JsonCanvasDocument, WhiteboardData } from "@/lib/types";
+import type {
+  JsonCanvasDocument,
+  MentionCatalog,
+  MentionTarget,
+  WhiteboardData,
+} from "@/lib/types";
 
 const MAX_HISTORY_STEPS = 50;
+
+export interface WhiteboardViewHandle {
+  /**
+   * Locate an existing card matching `target`, or insert it into the current
+   * viewport (initializing an interactive board first if none exists).
+   */
+  openMention(target: MentionTarget): "focused" | "inserted";
+}
 
 export interface WhiteboardViewProps {
   whiteboard: WhiteboardData | null;
   postTitle?: string;
+  postSlug?: string;
+  mentions?: MentionCatalog;
+  onWhiteboardActivated?: (filename: string) => void;
+  ref?: React.Ref<WhiteboardViewHandle>;
 }
 
 interface HistoryEntry {
@@ -127,12 +152,49 @@ function downloadCanvas(filename: string, canvas: JsonCanvasDocument) {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
+function buildInsertedMentionEntry(
+  base: HistoryEntry,
+  target: MentionTarget,
+  viewport: ReturnType<BoardHandle["getViewport"]>,
+  mentions?: MentionCatalog,
+): { entry: HistoryEntry; edit: BoardEdit; card: Card } {
+  const frame = computeMentionInsertFrame(target, viewport, base.scene.cards);
+  const existingIds = new Set<string>([
+    ...base.canvas.nodes.map((n) => n.id),
+    ...base.canvas.edges.map((e) => e.id),
+    ...base.scene.cards.map((c) => c.id),
+    ...base.scene.groups.map((g) => g.id),
+  ]);
+  const card = mentionTargetToCard(
+    target,
+    { id: createMentionCardId(target, existingIds), ...frame },
+    mentions,
+  );
+  const edit: BoardEdit = { type: "create-card", card };
+  const nextScene = applyBoardEdit(base.scene, edit);
+  const nextCanvas = applyBoardEditToCanvas(base.canvas, edit);
+  return {
+    entry: { scene: nextScene, canvas: nextCanvas },
+    edit,
+    card,
+  };
+}
+
 interface WhiteboardSessionProps {
   whiteboard: WhiteboardData;
   postTitle?: string;
+  mentions?: MentionCatalog;
+  initialMention?: MentionTarget | null;
+  ref?: React.Ref<WhiteboardViewHandle>;
 }
 
-function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
+function WhiteboardSession({
+  whiteboard,
+  postTitle,
+  mentions,
+  initialMention,
+  ref,
+}: WhiteboardSessionProps) {
   const { resolvedTheme } = useTheme();
   const instanceId = React.useId();
   const viewerRef = React.useRef<BoardHandle>(null);
@@ -142,24 +204,53 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
 
   const initialEntry = React.useMemo<HistoryEntry>(
     () => ({
-      scene: canvasToBoardScene(whiteboard.canvas),
+      scene: canvasToBoardScene(whiteboard.canvas, mentions),
       canvas: whiteboard.canvas,
     }),
-    [whiteboard.canvas],
+    [whiteboard.canvas, mentions],
   );
   const initialSerialized = React.useMemo(
     () => serializeJsonCanvas(whiteboard.canvas),
     [whiteboard.canvas],
   );
 
-  const [state, setState] = React.useState<SessionState>(() => ({
-    entries: [initialEntry],
-    index: 0,
-    localRevision: 0,
-  }));
+  const initialInsertedCardIdRef = React.useRef<string | null>(null);
+
+  const [state, setState] = React.useState<SessionState>(() => {
+    if (initialMention) {
+      const existingId = findCardIdForMention(
+        initialEntry.scene,
+        initialMention,
+      );
+      if (existingId) {
+        initialInsertedCardIdRef.current = existingId;
+        return { entries: [initialEntry], index: 0, localRevision: 0 };
+      }
+      const { entry, card } = buildInsertedMentionEntry(
+        initialEntry,
+        initialMention,
+        null,
+        mentions,
+      );
+      initialInsertedCardIdRef.current = card.id;
+      return {
+        entries: [initialEntry, entry],
+        index: 1,
+        localRevision: 1,
+      };
+    }
+    return {
+      entries: [initialEntry],
+      index: 0,
+      localRevision: 0,
+    };
+  });
   const lastPersistedRevisionRef = React.useRef(0);
 
   const current = state.entries[state.index] ?? initialEntry;
+  const currentRef = React.useRef<HistoryEntry>(current);
+  currentRef.current = current;
+
   const currentSerialized = React.useMemo(
     () => serializeJsonCanvas(current.canvas),
     [current.canvas],
@@ -167,6 +258,13 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
   const canUndo = state.index > 0;
   const canRedo = state.index < state.entries.length - 1;
   const isDirty = currentSerialized !== initialSerialized;
+
+  React.useEffect(() => {
+    const initialCardId = initialInsertedCardIdRef.current;
+    if (!initialCardId) return;
+    initialInsertedCardIdRef.current = null;
+    viewerRef.current?.focusCard(initialCardId);
+  }, []);
 
   React.useEffect(() => {
     const applyStored = (onlyIfUntouched: boolean) => {
@@ -195,7 +293,7 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
       }
 
       const restoredEntry: HistoryEntry = {
-        scene: canvasToBoardScene(stored),
+        scene: canvasToBoardScene(stored, mentions),
         canvas: stored,
       };
       setState((prev) => {
@@ -214,7 +312,7 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
       if (sourceId === instanceId) return;
       applyStored(false);
     });
-  }, [whiteboard.filename, initialEntry, initialSerialized, instanceId]);
+  }, [whiteboard.filename, initialEntry, initialSerialized, instanceId, mentions]);
 
   React.useEffect(() => {
     if (state.localRevision === lastPersistedRevisionRef.current) return;
@@ -254,6 +352,60 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
       });
     },
     [initialEntry],
+  );
+
+  const openMention = React.useCallback(
+    (target: MentionTarget): "focused" | "inserted" => {
+      const active = currentRef.current;
+      const existingId = findCardIdForMention(active.scene, target);
+      if (existingId) {
+        viewerRef.current?.focusCard(existingId);
+        return "focused";
+      }
+
+      const viewport = viewerRef.current?.getViewport() ?? null;
+      const { entry, edit, card } = buildInsertedMentionEntry(
+        active,
+        target,
+        viewport,
+        mentions,
+      );
+      currentRef.current = entry;
+      handleChange(entry.scene, edit);
+      if (viewport) {
+        viewerRef.current?.selectCard(card.id);
+      } else {
+        viewerRef.current?.focusCard(card.id);
+      }
+      return "inserted";
+    },
+    [handleChange, mentions],
+  );
+
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      openMention,
+    }),
+    [openMention],
+  );
+
+  const handleBoardReference = React.useCallback(
+    (rawId: string) => {
+      if (!mentions) return;
+      let decoded = rawId;
+      try {
+        decoded = decodeURIComponent(rawId);
+      } catch {
+        // Keep raw id when percent-decoding fails.
+      }
+      const target =
+        mentions[decoded] ?? resolveMentionTarget(decoded, mentions);
+      if (target) {
+        openMention(target);
+      }
+    },
+    [mentions, openMention],
   );
 
   const handleUndo = React.useCallback(() => {
@@ -349,6 +501,7 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
         onCreationToolChange={setCreationTool}
         label={postTitle ? `Whiteboard for ${postTitle}` : "Whiteboard"}
         renderCard={renderCanvasCustomCard}
+        onOpenReference={handleBoardReference}
         onChange={handleChange}
         onZoomChange={setZoom}
       />
@@ -499,11 +652,56 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
 /**
  * Interactive whiteboard view powered by `@quipu/ui`.
  * Accepts a parsed JSON Canvas 1.0 payload, projects it into `BoardScene`,
- * auto-saves visitor edits to browser localStorage, and losslessly patches
- * them back onto the original `.canvas` for download.
+ * hydrates file-backed Note/Highlight cards, auto-saves visitor edits to
+ * browser localStorage, and supports locating or inserting Note/Highlight
+ * Mentions directly from the companion article.
  */
-export function WhiteboardView({ whiteboard, postTitle }: WhiteboardViewProps) {
-  if (!whiteboard) {
+export function WhiteboardView({
+  whiteboard,
+  postTitle,
+  postSlug,
+  mentions,
+  onWhiteboardActivated,
+  ref,
+}: WhiteboardViewProps) {
+  const sessionRef = React.useRef<WhiteboardViewHandle>(null);
+  const [ephemeral, setEphemeral] = React.useState<{
+    whiteboard: WhiteboardData;
+    initialMention: MentionTarget;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setEphemeral(null);
+  }, [postSlug, whiteboard]);
+
+  const activeWhiteboard = whiteboard ?? ephemeral?.whiteboard ?? null;
+
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      openMention(target) {
+        if (sessionRef.current) {
+          return sessionRef.current.openMention(target);
+        }
+        const safeBase = (postSlug || "about")
+          .replace(/[^a-zA-Z0-9_-]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+        const filename = `${safeBase || "board"}.canvas`;
+        const created: WhiteboardData = {
+          filename,
+          nodeCount: 0,
+          edgeCount: 0,
+          canvas: { nodes: [], edges: [] },
+        };
+        setEphemeral({ whiteboard: created, initialMention: target });
+        onWhiteboardActivated?.(filename);
+        return "inserted";
+      },
+    }),
+    [onWhiteboardActivated, postSlug],
+  );
+
+  if (!activeWhiteboard) {
     return (
       <section
         aria-label="Empty whiteboard"
@@ -518,9 +716,12 @@ export function WhiteboardView({ whiteboard, postTitle }: WhiteboardViewProps) {
 
   return (
     <WhiteboardSession
-      key={whiteboard.filename}
-      whiteboard={whiteboard}
+      ref={sessionRef}
+      key={activeWhiteboard.filename}
+      whiteboard={activeWhiteboard}
       postTitle={postTitle}
+      mentions={mentions}
+      initialMention={whiteboard ? null : ephemeral?.initialMention ?? null}
     />
   );
 }

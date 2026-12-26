@@ -9,14 +9,30 @@ import type {
   LinkArrow,
   Side,
 } from "@quipu/ui";
+import {
+  normalizeContentPath,
+  resolveFilePathToMentionTarget,
+  rewriteCardMarkdownMentions,
+  stripMarkdownExt,
+} from "./mentions.ts";
 import type {
   JsonCanvasDocument,
   JsonCanvasEdge,
   JsonCanvasNode,
+  MentionCatalog,
+  MentionTarget,
+  MentionTargetKind,
 } from "./types";
 
 export type CanvasCardMeta =
-  | { canvasType: "file"; file: string; subpath?: string }
+  | {
+      canvasType: "file";
+      file: string;
+      subpath?: string;
+      targetKind?: MentionTargetKind;
+      targetKey?: string;
+      targetId?: string;
+    }
   | { canvasType: "link"; url: string };
 
 const PRESET_COLOR_MAP: Record<string, CardColor> = {
@@ -26,6 +42,15 @@ const PRESET_COLOR_MAP: Record<string, CardColor> = {
   "4": "green", // Green
   "5": "blue", // Cyan
   "6": "rose", // Purple
+};
+
+const NAMED_COLOR_ALIASES: Record<string, CardColor> = {
+  yellow: "amber",
+  orange: "amber",
+  red: "rose",
+  pink: "rose",
+  purple: "rose",
+  cyan: "blue",
 };
 
 /** Quipu JSON Canvas 1.0 preset mapping for user-selected colors (default omits color). */
@@ -104,8 +129,12 @@ export function mapCanvasColorToCardColor(
   const trimmed = color.trim();
   if (!trimmed) return undefined;
   if (trimmed in PRESET_COLOR_MAP) return PRESET_COLOR_MAP[trimmed];
-  if (DIRECT_CARD_COLORS.has(trimmed as CardColor)) {
-    return trimmed as CardColor;
+  const lower = trimmed.toLowerCase();
+  if (DIRECT_CARD_COLORS.has(lower as CardColor)) {
+    return lower as CardColor;
+  }
+  if (lower in NAMED_COLOR_ALIASES) {
+    return NAMED_COLOR_ALIASES[lower];
   }
   if (trimmed.startsWith("#")) return mapHexToCardColor(trimmed);
   return undefined;
@@ -233,11 +262,114 @@ export function isCanvasCardMeta(data: unknown): data is CanvasCardMeta {
 }
 
 /**
+ * Converts a resolved `MentionTarget` (Note or Highlight) into a `@quipu/ui` `Card`
+ * with lossless `CanvasCardMeta` so it exports back to JSON Canvas as a `file` node.
+ */
+export function mentionTargetToCard(
+  target: MentionTarget,
+  frame: Frame & { file?: string; subpath?: string },
+  mentionCatalog?: MentionCatalog,
+): Card {
+  const file = frame.file ?? target.relPath;
+  const color = frame.color ?? mapCanvasColorToCardColor(target.color);
+  const meta: CanvasCardMeta = {
+    canvasType: "file",
+    file,
+    ...(frame.subpath ? { subpath: frame.subpath } : {}),
+    targetKind: target.kind,
+    targetKey: target.key,
+    ...(target.id ? { targetId: target.id } : {}),
+  };
+  const base: Frame = {
+    id: frame.id,
+    x: frame.x,
+    y: frame.y,
+    width: frame.width,
+    height: frame.height,
+    ...(color ? { color } : {}),
+  };
+
+  if (target.kind === "highlight") {
+    const noteContent = target.content
+      ? rewriteCardMarkdownMentions(target.content, mentionCatalog)
+      : undefined;
+    return {
+      ...base,
+      kind: "highlight",
+      title: target.source || target.title,
+      ...(target.quote ? { quote: target.quote } : {}),
+      ...(noteContent ? { content: noteContent } : {}),
+      data: meta,
+    };
+  }
+
+  return {
+    ...base,
+    kind: "note",
+    title: target.title,
+    content: rewriteCardMarkdownMentions(target.content, mentionCatalog),
+    data: meta,
+  };
+}
+
+export function createMentionCardId(
+  target: MentionTarget,
+  existingIds: ReadonlySet<string>,
+): string {
+  const slugBase = target.relPath
+    .replace(/\.md$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  const base = `${target.kind}-${slugBase || "card"}`;
+  if (!existingIds.has(base)) return base;
+  let suffix = 2;
+  while (existingIds.has(`${base}-${suffix}`)) {
+    suffix++;
+  }
+  return `${base}-${suffix}`;
+}
+
+export function findCardIdForMention(
+  scene: BoardScene,
+  target: MentionTarget,
+): string | null {
+  const targetPathNoExt = stripMarkdownExt(
+    normalizeContentPath(target.relPath).toLowerCase(),
+  );
+
+  for (const card of scene.cards) {
+    if (isCanvasCardMeta(card.data) && card.data.canvasType === "file") {
+      if (card.data.targetKey && card.data.targetKey === target.key) {
+        return card.id;
+      }
+      if (target.id && card.data.targetId && card.data.targetId === target.id) {
+        return card.id;
+      }
+      const cardPathNoExt = stripMarkdownExt(
+        normalizeContentPath(card.data.file).toLowerCase(),
+      );
+      if (cardPathNoExt && cardPathNoExt === targetPathNoExt) {
+        return card.id;
+      }
+    }
+    if (target.id && card.id === target.id) {
+      return card.id;
+    }
+  }
+  return null;
+}
+
+/**
  * Projects a standard JSON Canvas 1.0 document into `@quipu/ui`'s `BoardScene`.
  * Keep the original `JsonCanvasDocument` alongside the scene so visitor edits
  * can be patched losslessly via `applyBoardEditToCanvas`.
  */
-export function canvasToBoardScene(canvas: JsonCanvasDocument): BoardScene {
+export function canvasToBoardScene(
+  canvas: JsonCanvasDocument,
+  mentionCatalog?: MentionCatalog,
+): BoardScene {
   const cards: Card[] = [];
   const rawGroups: Array<{
     id: string;
@@ -288,17 +420,28 @@ export function canvasToBoardScene(canvas: JsonCanvasDocument): BoardScene {
           alt,
         });
       } else {
-        const meta: CanvasCardMeta = {
-          canvasType: "file",
-          file,
-          ...(subpath ? { subpath } : {}),
-        };
-        cards.push({
-          ...baseFrame,
-          kind: "custom",
-          title: file || "File",
-          data: meta,
-        });
+        const resolved = resolveFilePathToMentionTarget(file, mentionCatalog);
+        if (resolved) {
+          cards.push(
+            mentionTargetToCard(
+              resolved,
+              { ...baseFrame, file, subpath },
+              mentionCatalog,
+            ),
+          );
+        } else {
+          const meta: CanvasCardMeta = {
+            canvasType: "file",
+            file,
+            ...(subpath ? { subpath } : {}),
+          };
+          cards.push({
+            ...baseFrame,
+            kind: "custom",
+            title: file || "File",
+            data: meta,
+          });
+        }
       }
       continue;
     }
@@ -664,16 +807,29 @@ export function applyBoardEditToCanvas(
         return canvas;
       }
       const color = mapCardColorToCanvasPreset(card.color);
-      const created: JsonCanvasNode = {
-        id: card.id,
-        type: "text",
-        x: roundCanvasCoord(card.x),
-        y: roundCanvasCoord(card.y),
-        width: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.width)),
-        height: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.height)),
-        text: card.content ?? "",
-        ...(color ? { color } : {}),
-      };
+      const created: JsonCanvasNode =
+        isCanvasCardMeta(card.data) && card.data.canvasType === "file"
+          ? {
+              id: card.id,
+              type: "file",
+              file: card.data.file,
+              ...(card.data.subpath ? { subpath: card.data.subpath } : {}),
+              x: roundCanvasCoord(card.x),
+              y: roundCanvasCoord(card.y),
+              width: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.width)),
+              height: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.height)),
+              ...(color ? { color } : {}),
+            }
+          : {
+              id: card.id,
+              type: "text",
+              x: roundCanvasCoord(card.x),
+              y: roundCanvasCoord(card.y),
+              width: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.width)),
+              height: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.height)),
+              text: card.content ?? "",
+              ...(color ? { color } : {}),
+            };
       return { ...canvas, nodes: [...canvas.nodes, created] };
     }
 

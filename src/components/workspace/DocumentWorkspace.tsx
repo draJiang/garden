@@ -4,8 +4,11 @@ import * as React from "react";
 import { Layers, PanelLeft } from "lucide-react";
 import { ArticleView } from "@/components/article/ArticleView";
 import { Button } from "@/components/ui/button";
-import { WhiteboardView } from "@/components/whiteboard/WhiteboardView";
-import type { PostDocument } from "@/lib/types";
+import {
+  WhiteboardView,
+  type WhiteboardViewHandle,
+} from "@/components/whiteboard/WhiteboardView";
+import type { MentionTarget, PostDocument } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ResizeHandle } from "./ResizeHandle";
 import {
@@ -31,15 +34,33 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
   const [mobilePane, setMobilePane] = React.useState<"article" | "whiteboard">(
     "article",
   );
+  const [activatedFilename, setActivatedFilename] = React.useState<
+    string | null
+  >(null);
   const splitContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const desktopWhiteboardRef = React.useRef<WhiteboardViewHandle>(null);
+  const mobileWhiteboardRef = React.useRef<WhiteboardViewHandle>(null);
 
   React.useEffect(() => {
     setMobilePane("article");
+    setActivatedFilename(null);
   }, [post.slug]);
+
+  const handleDesktopMention = React.useCallback((target: MentionTarget) => {
+    desktopWhiteboardRef.current?.openMention(target);
+  }, []);
+
+  const handleMobileMention = React.useCallback((target: MentionTarget) => {
+    setMobilePane("whiteboard");
+    mobileWhiteboardRef.current?.openMention(target);
+  }, []);
 
   const leftPaneStyle = { flex: `${splitRatio} 1 0%` };
   const rightPaneStyle = { flex: `${1 - splitRatio} 1 0%` };
   const isMobileWhiteboard = mobilePane === "whiteboard";
+  const displayedWhiteboardFilename =
+    post.whiteboard?.filename ?? activatedFilename;
+  const hasVisibleWhiteboard = Boolean(displayedWhiteboardFilename);
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -77,7 +98,7 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
           )}
         >
           <Layers className="size-4" />
-          {post.hasWhiteboard && !isMobileWhiteboard ? (
+          {hasVisibleWhiteboard && !isMobileWhiteboard ? (
             <span
               aria-hidden="true"
               className="absolute right-1 top-1 size-1.5 rounded-full bg-board-selection"
@@ -86,18 +107,28 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
         </Button>
       </header>
 
-      {/* Mobile single-pane view */}
+      {/* Mobile single-pane view (keep whiteboard mounted to preserve edits & mention insertions) */}
       <div className="min-h-0 flex-1 overflow-hidden md:hidden">
-        {isMobileWhiteboard ? (
-          <WhiteboardView whiteboard={post.whiteboard} postTitle={post.title} />
-        ) : (
+        <div className={cn("h-full w-full", isMobileWhiteboard && "hidden")}>
           <ArticleView
             title={post.title}
             date={post.date}
             content={post.content}
             isAbout={post.isAbout}
+            mentions={post.mentions}
+            onOpenMention={handleMobileMention}
           />
-        )}
+        </div>
+        <div className={cn("h-full w-full", !isMobileWhiteboard && "hidden")}>
+          <WhiteboardView
+            ref={mobileWhiteboardRef}
+            whiteboard={post.whiteboard}
+            postTitle={post.title}
+            postSlug={post.slug}
+            mentions={post.mentions}
+            onWhiteboardActivated={setActivatedFilename}
+          />
+        </div>
       </div>
 
       {/* Tablet & desktop resizable 2-pane split with full-height continuous divider */}
@@ -144,6 +175,8 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
               date={post.date}
               content={post.content}
               isAbout={post.isAbout}
+              mentions={post.mentions}
+              onOpenMention={handleDesktopMention}
             />
           </div>
         </div>
@@ -176,9 +209,9 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-3 text-xs text-muted-foreground select-none">
             <Layers className="size-3.5 shrink-0" />
             <span className="font-medium text-foreground/85">Whiteboard</span>
-            {post.whiteboard ? (
+            {displayedWhiteboardFilename ? (
               <span className="truncate font-mono text-[11px] text-muted-foreground">
-                {post.whiteboard.filename}
+                {displayedWhiteboardFilename}
               </span>
             ) : (
               <span className="text-[11px] text-muted-foreground/75">Empty</span>
@@ -186,8 +219,12 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
             <WhiteboardView
+              ref={desktopWhiteboardRef}
               whiteboard={post.whiteboard}
               postTitle={post.title}
+              postSlug={post.slug}
+              mentions={post.mentions}
+              onWhiteboardActivated={setActivatedFilename}
             />
           </div>
         </div>

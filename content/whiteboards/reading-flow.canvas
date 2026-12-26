@@ -35,6 +35,15 @@
       "width": 840,
       "height": 190,
       "label": "Reading Flow"
+    },
+    {
+      "id": "rf-note-anchoring",
+      "type": "file",
+      "x": 40,
+      "y": 140,
+      "width": 320,
+      "height": 180,
+      "file": "notes/spatial-anchoring.md"
     }
   ],
   "edges": [

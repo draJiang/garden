@@ -1,10 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
+import {
+  extractMentionRefsFromMarkdown,
+  parseHighlightMarkdown,
+  parseNoteMarkdown,
+  resolveFilePathToMentionTarget,
+  resolveMentionTarget,
+} from "./mentions.ts";
 import type {
   JsonCanvasDocument,
   JsonCanvasEdge,
   JsonCanvasNode,
+  MentionCatalog,
+  MentionTarget,
   PostDocument,
   PostMeta,
   WhiteboardData,
@@ -92,6 +101,164 @@ function whiteboardExists(filename?: string): boolean {
   return fullPath.startsWith(rootDir) && fs.existsSync(fullPath);
 }
 
+function walkMarkdownFiles(
+  dirPath: string,
+  relPrefix: string,
+): Array<{ fullPath: string; relPath: string }> {
+  if (!fs.existsSync(dirPath)) return [];
+  const entries = fs
+    .readdirSync(dirPath, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const results: Array<{ fullPath: string; relPath: string }> = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const fullPath = path.join(dirPath, entry.name);
+    const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      results.push(...walkMarkdownFiles(fullPath, relPath));
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      results.push({ fullPath, relPath });
+    }
+  }
+  return results;
+}
+
+export function loadAllMentionTargets(
+  contentRoot: string = CONTENT_DIR,
+): MentionCatalog {
+  const catalog: MentionCatalog = {};
+
+  const addTarget = (target: MentionTarget) => {
+    catalog[target.key] = target;
+  };
+
+  // 1. Notes (`content/notes/**/*.md`) and Posts (`content/posts/**/*.md`)
+  for (const folder of ["notes", "posts"] as const) {
+    const files = walkMarkdownFiles(path.join(contentRoot, folder), folder);
+    for (const file of files) {
+      try {
+        const raw = fs.readFileSync(file.fullPath, "utf8");
+        const { data, content } = matter(raw);
+        addTarget(
+          parseNoteMarkdown(
+            content,
+            (data ?? {}) as Record<string, unknown>,
+            file.relPath,
+          ),
+        );
+      } catch {
+        // Skip unreadable or malformed markdown files.
+      }
+    }
+  }
+
+  // 2. Flat highlights (`content/highlights/**/*.md`)
+  for (const file of walkMarkdownFiles(
+    path.join(contentRoot, "highlights"),
+    "highlights",
+  )) {
+    try {
+      const raw = fs.readFileSync(file.fullPath, "utf8");
+      const { data, content } = matter(raw);
+      addTarget(
+        parseHighlightMarkdown(
+          content,
+          (data ?? {}) as Record<string, unknown>,
+          file.relPath,
+        ),
+      );
+    } catch {
+      // Skip unreadable highlight files.
+    }
+  }
+
+  // 3. Quipu book highlights (`content/books/<Book>/highlights/**/*.md`)
+  const booksDir = path.join(contentRoot, "books");
+  if (fs.existsSync(booksDir)) {
+    const bookDirs = fs
+      .readdirSync(booksDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const bookDir of bookDirs) {
+      const hlDir = path.join(booksDir, bookDir.name, "highlights");
+      const relPrefix = `books/${bookDir.name}/highlights`;
+      for (const file of walkMarkdownFiles(hlDir, relPrefix)) {
+        try {
+          const raw = fs.readFileSync(file.fullPath, "utf8");
+          const { data, content } = matter(raw);
+          const fm = { ...(data ?? {}) } as Record<string, unknown>;
+          if (!fm.book && !fm.source && !fm.conversation) {
+            fm.book = bookDir.name;
+          }
+          addTarget(parseHighlightMarkdown(content, fm, file.relPath));
+        } catch {
+          // Skip unreadable highlight files.
+        }
+      }
+    }
+  }
+
+  // 4. Quipu AI highlights (`content/ai/highlights/**/*.md`)
+  for (const file of walkMarkdownFiles(
+    path.join(contentRoot, "ai", "highlights"),
+    "ai/highlights",
+  )) {
+    try {
+      const raw = fs.readFileSync(file.fullPath, "utf8");
+      const { data, content } = matter(raw);
+      addTarget(
+        parseHighlightMarkdown(
+          content,
+          (data ?? {}) as Record<string, unknown>,
+          file.relPath,
+        ),
+      );
+    } catch {
+      // Skip unreadable highlight files.
+    }
+  }
+
+  return catalog;
+}
+
+export function collectMentionCatalogForPost(
+  content: string,
+  whiteboard: WhiteboardData | null,
+  fullCatalog: MentionCatalog,
+): MentionCatalog {
+  const scoped: MentionCatalog = {};
+  const queue: MentionTarget[] = [];
+
+  const enqueue = (target: MentionTarget | null) => {
+    if (!target || scoped[target.key]) return;
+    scoped[target.key] = target;
+    queue.push(target);
+  };
+
+  for (const ref of extractMentionRefsFromMarkdown(content)) {
+    enqueue(resolveMentionTarget(ref.raw, fullCatalog, ref.preferredKind));
+  }
+
+  if (whiteboard) {
+    for (const node of whiteboard.canvas.nodes) {
+      if (node.type === "file" && typeof node.file === "string") {
+        enqueue(resolveFilePathToMentionTarget(node.file, fullCatalog));
+      }
+    }
+  }
+
+  // Include transitive mentions inside referenced Note/Highlight cards.
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const ref of extractMentionRefsFromMarkdown(current.content)) {
+      enqueue(resolveMentionTarget(ref.raw, fullCatalog, ref.preferredKind));
+    }
+  }
+
+  return scoped;
+}
+
 function parseMarkdownFile(
   filePath: string,
   slug: string,
@@ -115,6 +282,13 @@ function parseMarkdownFile(
       : undefined;
   const whiteboardFile = normalizeWhiteboardFilename(fm.whiteboard);
   const whiteboard = loadWhiteboard(whiteboardFile);
+  const trimmedContent = content.trim();
+  const fullCatalog = loadAllMentionTargets();
+  const mentions = collectMentionCatalogForPost(
+    trimmedContent,
+    whiteboard,
+    fullCatalog,
+  );
 
   return {
     slug,
@@ -126,8 +300,9 @@ function parseMarkdownFile(
     whiteboardFile: whiteboard?.filename ?? whiteboardFile,
     hasWhiteboard: whiteboard !== null,
     isAbout: options?.isAbout,
-    content: content.trim(),
+    content: trimmedContent,
     whiteboard,
+    mentions,
   };
 }
 
@@ -143,6 +318,7 @@ export function getAboutPage(): PostDocument {
       isAbout: true,
       content: "Welcome to Garden. Add your introduction in `content/ABOUT.md`.",
       whiteboard: null,
+      mentions: {},
     };
   }
   return parseMarkdownFile(ABOUT_PATH, "", { isAbout: true });

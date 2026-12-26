@@ -310,3 +310,53 @@ html[data-resizing-panes] * {
   margin-right: 0.5rem;
   accent-color: var(--board-selection);
 }
+
+/* Quipu-aligned inline Note/Highlight mention chips inside article prose. */
+.garden-prose .quipu-reference-chip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: baseline;
+  gap: 0.25em;
+  border: 0;
+  border-radius: 0.25rem;
+  background-color: color-mix(in srgb, var(--muted) 80%, transparent);
+  padding: 0 0.3rem;
+  font-family: inherit;
+  font-size: 0.94em;
+  font-weight: 500;
+  line-height: inherit;
+  vertical-align: baseline;
+  color: var(--foreground);
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+
+.garden-prose button.quipu-reference-chip {
+  cursor: pointer;
+}
+
+.garden-prose button.quipu-reference-chip:hover {
+  background-color: var(--sidebar-accent);
+}
+
+.garden-prose button.quipu-reference-chip:focus-visible {
+  outline: 2px solid var(--board-selection);
+  outline-offset: 1px;
+}
+
+.garden-prose .quipu-reference-chip[data-reference-missing="true"] {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  cursor: default;
+}
+
+.garden-prose .quipu-reference-chip-icon {
+  position: relative;
+  top: 0.125em;
+  display: inline;
+  width: 0.875em;
+  height: 0.875em;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+

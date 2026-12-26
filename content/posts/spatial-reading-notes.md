@@ -11,7 +11,7 @@ whiteboard: reading-flow.canvas
 
 ## 为什么把正文和白板并排？
 
-把文章和白板放在同一个视口里，阅读时就能立刻建立双重锚点：
+把文章和白板放在同一个视口里，阅读时就能立刻建立 [[notes/spatial-anchoring|Spatial Anchoring]]；也可以随时把尚未摆放的摘录 [[books/The Timeless Way of Building/highlights/pattern-language|Pattern Language]] 插入当前画布视野中对照整理：
 
 - 左侧保持连贯的叙述与论证；
 - 右侧保留松散的卡片、分组与连线；
