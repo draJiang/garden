@@ -183,10 +183,10 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
       >
         <div
           style={leftPaneStyle}
-          className="flex h-full min-w-0 flex-col overflow-hidden"
+          className="relative flex h-full min-w-0 flex-col overflow-hidden"
         >
-          <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border bg-muted/30 px-2.5">
-            {/* Always show drawer button on tablet (< lg); show expand button on desktop when collapsed */}
+          {/* Floating sidebar toggles (no titlebar) */}
+          <div className="absolute left-2 top-2 z-10 flex items-center gap-1">
             <Button
               type="button"
               variant="ghost"
@@ -210,9 +210,6 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
                 <PanelLeft className="size-4" />
               </Button>
             ) : null}
-            <span className="min-w-0 truncate px-1 text-sm font-medium text-foreground select-none">
-              {post.title}
-            </span>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
             <ArticleView
@@ -245,26 +242,14 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
           }}
           onStep={(nextPercent) => setSplitRatio(nextPercent / 100)}
           onReset={resetSplitRatio}
+          className="bg-transparent"
         />
 
         <div
           style={rightPaneStyle}
-          className="flex h-full min-w-0 flex-col overflow-hidden"
+          className="flex h-full min-w-0 flex-col overflow-hidden py-2 pr-2"
         >
-          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 pl-3 pr-2 text-xs text-muted-foreground select-none">
-            <div className="flex min-w-0 items-center gap-2">
-              <Layers className="size-3.5 shrink-0" />
-              {desktopWhiteboardFilename ? (
-                <span
-                  title={desktopWhiteboardFilename}
-                  className="truncate font-mono text-xs font-medium text-foreground/85"
-                >
-                  {desktopWhiteboardFilename}
-                </span>
-              ) : (
-                <span className="text-xs text-muted-foreground/75">Empty</span>
-              )}
-            </div>
+          <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
             {desktopWhiteboardFilename ? (
               <Button
                 type="button"
@@ -273,7 +258,7 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
                 onClick={() => desktopWhiteboardRef.current?.exportCanvas()}
                 aria-label={desktopExportLabel}
                 title={desktopExportLabel}
-                className="relative shrink-0 gap-1.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-2 top-2 z-10 gap-1.5 bg-background/70 text-muted-foreground backdrop-blur hover:text-foreground"
               >
                 <Download className="size-3.5" />
                 <span className="text-[11px] font-medium">Export</span>
@@ -285,8 +270,6 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
                 ) : null}
               </Button>
             ) : null}
-          </div>
-          <div className="min-h-0 flex-1 overflow-hidden">
             <WhiteboardView
               ref={desktopWhiteboardRef}
               whiteboard={post.whiteboard}
