@@ -7,13 +7,16 @@ import {
   FileText,
   Maximize,
   Minus,
+  MousePointer2,
   Plus,
   Redo2,
   RotateCcw,
+  Type,
   Undo2,
 } from "lucide-react";
 import {
   BoardViewer,
+  type BoardCreationTool,
   type BoardEdit,
   type BoardHandle,
   type BoardScene,
@@ -120,6 +123,8 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
   const { resolvedTheme } = useTheme();
   const viewerRef = React.useRef<BoardHandle>(null);
   const [zoom, setZoom] = React.useState(1);
+  const [creationTool, setCreationTool] =
+    React.useState<BoardCreationTool>("select");
 
   const initialEntry = React.useMemo<HistoryEntry>(
     () => ({
@@ -174,6 +179,7 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
 
   const handleReset = React.useCallback(() => {
     setState({ entries: [initialEntry], index: 0 });
+    setCreationTool("select");
     viewerRef.current?.fit();
   }, [initialEntry]);
 
@@ -183,6 +189,14 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
 
   const handleKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          Boolean(target.closest("input, textarea, select")))
+      ) {
+        return;
+      }
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === "z") {
@@ -203,6 +217,17 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
     [canRedo, canUndo, handleRedo, handleUndo],
   );
 
+  const selectTool = (tool: BoardCreationTool) => {
+    setCreationTool((prev) =>
+      tool === prev && tool !== "select" ? "select" : tool,
+    );
+  };
+
+  const toolBtnClass = (active: boolean) =>
+    active
+      ? "bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground"
+      : "text-muted-foreground hover:text-foreground";
+
   return (
     <section
       aria-label={postTitle ? `Whiteboard for ${postTitle}` : "Whiteboard"}
@@ -213,13 +238,15 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
         ref={viewerRef}
         scene={current.scene}
         theme={resolvedTheme}
+        creationTool={creationTool}
+        onCreationToolChange={setCreationTool}
         label={postTitle ? `Whiteboard for ${postTitle}` : "Whiteboard"}
         renderCard={renderCanvasCustomCard}
         onChange={handleChange}
         onZoomChange={setZoom}
       />
 
-      {/* Bottom-left editing & export controls (kept clear of @quipu/ui's top-center narrow connect button) */}
+      {/* Bottom-left editing history & export controls */}
       <div
         role="toolbar"
         aria-label="Whiteboard actions"
@@ -286,12 +313,37 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
         </Button>
       </div>
 
-      {/* Bottom-right camera zoom controls */}
+      {/* Bottom-right creation tool & camera zoom controls */}
       <div
         role="toolbar"
-        aria-label="Whiteboard zoom"
+        aria-label="Whiteboard tools and zoom"
         className="pointer-events-auto absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-border bg-background/90 p-1 shadow-xs backdrop-blur-sm"
       >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-compact"
+          aria-label="Select"
+          aria-pressed={creationTool === "select"}
+          title="Select (V)"
+          onClick={() => selectTool("select")}
+          className={toolBtnClass(creationTool === "select")}
+        >
+          <MousePointer2 className="size-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-compact"
+          aria-label="Text"
+          aria-pressed={creationTool === "text"}
+          title="New text card (T)"
+          onClick={() => selectTool("text")}
+          className={toolBtnClass(creationTool === "text")}
+        >
+          <Type className="size-3.5" />
+        </Button>
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
         <Button
           type="button"
           variant="ghost"
