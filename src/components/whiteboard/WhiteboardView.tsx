@@ -788,7 +788,21 @@ export function WhiteboardView({
     setEphemeral(null);
   }, [postSlug, whiteboard]);
 
-  const activeWhiteboard = whiteboard ?? ephemeral?.whiteboard ?? null;
+  const blankWhiteboard = React.useMemo<WhiteboardData>(() => {
+    const safeBase = (postSlug || "about")
+      .replace(/[^a-zA-Z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return {
+      filename: `${safeBase || "board"}.canvas`,
+      nodeCount: 0,
+      edgeCount: 0,
+      canvas: { nodes: [], edges: [] },
+    };
+  }, [postSlug]);
+
+  // Unconfigured boards fall back to a blank, fully interactive session.
+  const activeWhiteboard =
+    whiteboard ?? ephemeral?.whiteboard ?? blankWhiteboard;
 
   React.useEffect(() => {
     if (!activeWhiteboard) {
@@ -823,19 +837,6 @@ export function WhiteboardView({
     }),
     [onWhiteboardActivated, postSlug],
   );
-
-  if (!activeWhiteboard) {
-    return (
-      <section
-        aria-label="Empty whiteboard"
-        className="garden-board-grid flex h-full w-full items-center justify-center p-6"
-      >
-        <p className="select-none text-sm text-muted-foreground/70">
-          Empty whiteboard
-        </p>
-      </section>
-    );
-  }
 
   return (
     <WhiteboardSession
