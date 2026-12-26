@@ -1,0 +1,312 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Class on <html> overrides system preference so explicit Light stays light on dark devices. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--quipu-font-sans);
+  --font-mono: var(--quipu-font-mono);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--muted);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: oklch(0.577 0.245 27.325);
+  --color-destructive-foreground: #fff;
+  --color-border: var(--border);
+  --color-board-canvas: var(--board-canvas);
+  --color-board-selection: var(--board-selection);
+  --color-input: var(--border);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --quipu-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --quipu-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --control-height-compact: 28px;
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.205 0 0);
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.49 0 0);
+  --border: oklch(0.922 0 0);
+  --ring: oklch(0.556 0 0);
+  --board-canvas: #f5f5f4;
+  --board-selection: #0059dc;
+  --block-selection-bg: color-mix(in srgb, var(--board-selection) 11%, transparent);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.205 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.945 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --scrollbar-thumb: oklch(0.205 0 0 / 28%);
+  --note-highlight: rgba(245, 196, 48, 0.36);
+  --radius: 0.5rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --border: oklch(1 0 0 / 12%);
+  --ring: oklch(0.65 0 0);
+  --board-canvas: #18181b;
+  --board-selection: #4c8dff;
+  --block-selection-bg: color-mix(in srgb, var(--board-selection) 18%, transparent);
+  --sidebar: oklch(0.175 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.922 0 0);
+  --sidebar-primary-foreground: oklch(0.205 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --scrollbar-thumb: oklch(0.922 0 0 / 28%);
+  --note-highlight: rgba(245, 185, 50, 0.32);
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  * {
+    @apply border-border outline-ring/30;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  body {
+    @apply m-0 min-w-80 bg-background font-sans text-sm text-foreground antialiased;
+  }
+
+  button:not(:disabled),
+  summary {
+    @apply cursor-pointer;
+  }
+}
+
+html[data-resizing-panes],
+html[data-resizing-panes] * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* Quipu-inspired subtle dot-grid backdrop for the whiteboard pane. */
+.garden-board-grid {
+  background-color: var(--board-canvas);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+
+/* Quipu document typography rules (swap-in boundary before connecting Quipu editor styles). */
+.garden-prose {
+  font-family: var(--quipu-font-sans);
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--foreground);
+  overflow-wrap: break-word;
+}
+
+.garden-prose > *:first-child {
+  margin-top: 0;
+}
+
+.garden-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+.garden-prose h1 {
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.garden-prose h2 {
+  margin-top: 1.75rem;
+  margin-bottom: 0.625rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.018em;
+}
+
+.garden-prose h3 {
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.garden-prose h4 {
+  margin-top: 1.25rem;
+  margin-bottom: 0.375rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.garden-prose p {
+  margin-top: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+.garden-prose ul,
+.garden-prose ol {
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding-left: 1.5rem;
+}
+
+.garden-prose ul {
+  list-style-type: disc;
+}
+
+.garden-prose ul ul {
+  list-style-type: circle;
+}
+
+.garden-prose ol {
+  list-style-type: decimal;
+}
+
+.garden-prose li {
+  margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+
+.garden-prose li > p {
+  margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+
+.garden-prose blockquote {
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+  border-left: 2px solid var(--border);
+  padding-left: 1rem;
+  color: var(--muted-foreground);
+}
+
+.garden-prose hr {
+  margin-top: 2rem;
+  margin-bottom: 2rem;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.garden-prose a {
+  color: var(--board-selection);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--board-selection) 40%, transparent);
+}
+
+.garden-prose a:hover {
+  text-decoration-color: var(--board-selection);
+}
+
+.garden-prose code {
+  font-family: var(--quipu-font-mono);
+  font-size: 0.875em;
+  border-radius: 0.25rem;
+  background-color: var(--muted);
+  padding: 0.125rem 0.375rem;
+}
+
+.garden-prose pre {
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background-color: var(--muted);
+  padding: 0.875rem 1rem;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.garden-prose pre code {
+  border-radius: 0;
+  background-color: transparent;
+  padding: 0;
+  font-size: inherit;
+}
+
+.garden-prose table {
+  margin-top: 1.25rem;
+  margin-bottom: 1.25rem;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.garden-prose th,
+.garden-prose td {
+  border: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.garden-prose th {
+  background-color: var(--muted);
+  font-weight: 600;
+}
+
+.garden-prose img {
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+  max-width: 100%;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+}
+
+.garden-prose input[type="checkbox"] {
+  margin-right: 0.5rem;
+  accent-color: var(--board-selection);
+}

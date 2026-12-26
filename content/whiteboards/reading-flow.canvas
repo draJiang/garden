@@ -1,0 +1,58 @@
+{
+  "nodes": [
+    {
+      "id": "rf-1",
+      "type": "text",
+      "x": -240,
+      "y": -60,
+      "width": 200,
+      "height": 90,
+      "text": "Source Text\n\nLinear chapters & highlights"
+    },
+    {
+      "id": "rf-2",
+      "type": "text",
+      "x": 40,
+      "y": -60,
+      "width": 200,
+      "height": 90,
+      "text": "Spatial Cards\n\nNon-linear clustering"
+    },
+    {
+      "id": "rf-3",
+      "type": "text",
+      "x": 320,
+      "y": -60,
+      "width": 200,
+      "height": 90,
+      "text": "Published Essay\n\nMarkdown + linked canvas"
+    },
+    {
+      "id": "rf-group",
+      "type": "group",
+      "x": -280,
+      "y": -110,
+      "width": 840,
+      "height": 190,
+      "label": "Reading Flow"
+    }
+  ],
+  "edges": [
+    {
+      "id": "rf-e1",
+      "fromNode": "rf-1",
+      "fromSide": "right",
+      "toNode": "rf-2",
+      "toSide": "left",
+      "label": "extract"
+    },
+    {
+      "id": "rf-e2",
+      "fromNode": "rf-2",
+      "fromSide": "right",
+      "toNode": "rf-3",
+      "toSide": "left",
+      "label": "synthesize"
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "nodes": [
+    {
+      "id": "node-sidebar",
+      "type": "text",
+      "x": -320,
+      "y": -80,
+      "width": 220,
+      "height": 110,
+      "text": "Sidebar\n\nAbout + Year-grouped posts"
+    },
+    {
+      "id": "node-article",
+      "type": "text",
+      "x": -20,
+      "y": -80,
+      "width": 240,
+      "height": 110,
+      "text": "ArticleView\n\nMarkdown / GFM (720px measure)"
+    },
+    {
+      "id": "node-whiteboard",
+      "type": "text",
+      "x": 300,
+      "y": -80,
+      "width": 240,
+      "height": 110,
+      "text": "WhiteboardView\n\nJSON Canvas 1.0 placeholder"
+    },
+    {
+      "id": "node-content",
+      "type": "file",
+      "x": 120,
+      "y": 110,
+      "width": 280,
+      "height": 90,
+      "file": "content/posts/*.md"
+    },
+    {
+      "id": "node-quipu",
+      "type": "text",
+      "x": 120,
+      "y": 250,
+      "width": 280,
+      "height": 80,
+      "color": "4",
+      "text": "Future: Drop-in Quipu editor styles & whiteboard"
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-1",
+      "fromNode": "node-sidebar",
+      "fromSide": "right",
+      "toNode": "node-article",
+      "toSide": "left",
+      "label": "selects"
+    },
+    {
+      "id": "edge-2",
+      "fromNode": "node-article",
+      "fromSide": "right",
+      "toNode": "node-whiteboard",
+      "toSide": "left",
+      "label": "links"
+    },
+    {
+      "id": "edge-3",
+      "fromNode": "node-content",
+      "fromSide": "top",
+      "toNode": "node-article",
+      "toSide": "bottom"
+    },
+    {
+      "id": "edge-4",
+      "fromNode": "node-content",
+      "fromSide": "top",
+      "toNode": "node-whiteboard",
+      "toSide": "bottom"
+    }
+  ]
+}
