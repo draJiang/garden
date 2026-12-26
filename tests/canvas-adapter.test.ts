@@ -59,7 +59,7 @@ test("converts reading-flow.canvas groups and computes contained nodeIds", () =>
   const canvas = loadSampleCanvas("reading-flow.canvas");
   const scene = canvasToBoardScene(canvas);
 
-  assert.equal(scene.cards.length, 4);
+  assert.equal(scene.cards.length, 5);
   assert.equal(scene.groups.length, 1);
   assert.equal(scene.groups[0]?.name, "Reading Flow");
   assert.deepEqual(scene.groups[0]?.nodeIds, ["rf-1", "rf-2", "rf-3"]);

@@ -154,8 +154,10 @@ test("hydrates file-backed Note/Highlight nodes, matches existing cards, and wri
   assert.ok(post.whiteboard);
 
   const noteTarget = resolveMentionTarget("notes/spatial-anchoring", post.mentions, "note");
+  const existingHlTarget = resolveMentionTarget("slip-box-dialogue", post.mentions, "highlight");
   const hlTarget = resolveMentionTarget("pattern-language", post.mentions, "highlight");
   assert.ok(noteTarget);
+  assert.ok(existingHlTarget);
   assert.ok(hlTarget);
 
   // Hydrate reading-flow.canvas with mention catalog
@@ -166,8 +168,15 @@ test("hydrates file-backed Note/Highlight nodes, matches existing cards, and wri
   assert.equal(existingNoteCard.title, "Spatial Anchoring");
   assert.equal(existingNoteCard.color, "blue");
 
-  // Existing target matches the board card; missing target returns null
+  const existingHlCard = scene.cards.find((c) => c.id === "rf-hl-slipbox");
+  assert.ok(existingHlCard);
+  assert.equal(existingHlCard.kind, "highlight");
+  assert.equal(existingHlCard.title, "How to Take Smart Notes");
+  assert.match(existingHlCard.quote ?? "", /slip-box is designed/);
+
+  // Existing Note & Highlight targets match their board cards; missing target returns null
   assert.equal(findCardIdForMention(scene, noteTarget), "rf-note-anchoring");
+  assert.equal(findCardIdForMention(scene, existingHlTarget), "rf-hl-slipbox");
   assert.equal(findCardIdForMention(scene, hlTarget), null);
 
   // Non-target glob file card in garden-architecture.canvas remains a custom file stub

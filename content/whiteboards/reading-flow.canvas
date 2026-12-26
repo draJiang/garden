@@ -39,11 +39,20 @@
     {
       "id": "rf-note-anchoring",
       "type": "file",
-      "x": 40,
+      "x": 200,
       "y": 140,
       "width": 320,
       "height": 180,
       "file": "notes/spatial-anchoring.md"
+    },
+    {
+      "id": "rf-hl-slipbox",
+      "type": "file",
+      "x": -340,
+      "y": 140,
+      "width": 340,
+      "height": 190,
+      "file": "books/How to Take Smart Notes/highlights/slip-box-dialogue.md"
     }
   ],
   "edges": [

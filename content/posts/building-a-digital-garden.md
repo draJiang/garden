@@ -27,7 +27,7 @@ whiteboard: garden-architecture.canvas
 ---
 ```
 
-当 `whiteboard` 字段指向的白板文件存在时，右侧栏会加载对应的白板数据；没有关联白板时，右侧会保留一块安静的空白画布。
+当 `whiteboard` 字段指向的白板文件存在时，右侧栏会加载对应的白板数据；正文中的引用（例如笔记 [[notes/canvas-layout-heuristics|Canvas Layout Heuristics]] 或高亮 [[highlights/calm-technology|Calm Technology]]）点击后若不在白板中，会直接插入到当前视野里。没有关联白板时，右侧会保留一块安静的空白画布。
 
 | 区域 | 职责 | 未来接入 |
 | --- | --- | --- |
