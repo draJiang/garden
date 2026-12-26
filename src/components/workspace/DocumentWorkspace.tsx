@@ -208,13 +208,15 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
         >
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-3 text-xs text-muted-foreground select-none">
             <Layers className="size-3.5 shrink-0" />
-            <span className="font-medium text-foreground/85">Whiteboard</span>
             {displayedWhiteboardFilename ? (
-              <span className="truncate font-mono text-[11px] text-muted-foreground">
+              <span
+                title={displayedWhiteboardFilename}
+                className="truncate font-mono text-xs font-medium text-foreground/85"
+              >
                 {displayedWhiteboardFilename}
               </span>
             ) : (
-              <span className="text-[11px] text-muted-foreground/75">Empty</span>
+              <span className="text-xs text-muted-foreground/75">Empty</span>
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
