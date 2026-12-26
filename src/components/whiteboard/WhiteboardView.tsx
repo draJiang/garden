@@ -31,6 +31,12 @@ import {
   isCanvasCardMeta,
   serializeJsonCanvas,
 } from "@/lib/canvas-adapter";
+import {
+  clearStoredWhiteboard,
+  loadStoredWhiteboard,
+  saveStoredWhiteboard,
+  subscribeWhiteboardStorage,
+} from "@/lib/whiteboard-storage";
 import type { JsonCanvasDocument, WhiteboardData } from "@/lib/types";
 
 const MAX_HISTORY_STEPS = 50;
@@ -43,6 +49,13 @@ export interface WhiteboardViewProps {
 interface HistoryEntry {
   scene: BoardScene;
   canvas: JsonCanvasDocument;
+}
+
+interface SessionState {
+  entries: HistoryEntry[];
+  index: number;
+  /** Incremented only on local user mutations so mount/external sync never writes back. */
+  localRevision: number;
 }
 
 function isSafeHttpUrl(value: string): boolean {
@@ -121,6 +134,7 @@ interface WhiteboardSessionProps {
 
 function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
   const { resolvedTheme } = useTheme();
+  const instanceId = React.useId();
   const viewerRef = React.useRef<BoardHandle>(null);
   const [zoom, setZoom] = React.useState(1);
   const [creationTool, setCreationTool] =
@@ -133,19 +147,94 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
     }),
     [whiteboard.canvas],
   );
+  const initialSerialized = React.useMemo(
+    () => serializeJsonCanvas(whiteboard.canvas),
+    [whiteboard.canvas],
+  );
 
-  const [state, setState] = React.useState<{
-    entries: HistoryEntry[];
-    index: number;
-  }>(() => ({
+  const [state, setState] = React.useState<SessionState>(() => ({
     entries: [initialEntry],
     index: 0,
+    localRevision: 0,
   }));
+  const lastPersistedRevisionRef = React.useRef(0);
 
   const current = state.entries[state.index] ?? initialEntry;
+  const currentSerialized = React.useMemo(
+    () => serializeJsonCanvas(current.canvas),
+    [current.canvas],
+  );
   const canUndo = state.index > 0;
   const canRedo = state.index < state.entries.length - 1;
-  const isDirty = current.scene !== initialEntry.scene;
+  const isDirty = currentSerialized !== initialSerialized;
+
+  React.useEffect(() => {
+    const applyStored = (onlyIfUntouched: boolean) => {
+      const stored = loadStoredWhiteboard(whiteboard.filename);
+      if (!stored) {
+        if (!onlyIfUntouched) {
+          setState((prev) => ({
+            entries: [initialEntry],
+            index: 0,
+            localRevision: prev.localRevision,
+          }));
+        }
+        return;
+      }
+
+      if (serializeJsonCanvas(stored) === initialSerialized) {
+        clearStoredWhiteboard(whiteboard.filename, { sourceId: instanceId });
+        if (!onlyIfUntouched) {
+          setState((prev) => ({
+            entries: [initialEntry],
+            index: 0,
+            localRevision: prev.localRevision,
+          }));
+        }
+        return;
+      }
+
+      const restoredEntry: HistoryEntry = {
+        scene: canvasToBoardScene(stored),
+        canvas: stored,
+      };
+      setState((prev) => {
+        if (onlyIfUntouched && prev.localRevision > 0) return prev;
+        return {
+          entries: [restoredEntry],
+          index: 0,
+          localRevision: prev.localRevision,
+        };
+      });
+    };
+
+    applyStored(true);
+
+    return subscribeWhiteboardStorage(whiteboard.filename, (sourceId) => {
+      if (sourceId === instanceId) return;
+      applyStored(false);
+    });
+  }, [whiteboard.filename, initialEntry, initialSerialized, instanceId]);
+
+  React.useEffect(() => {
+    if (state.localRevision === lastPersistedRevisionRef.current) return;
+    lastPersistedRevisionRef.current = state.localRevision;
+
+    if (currentSerialized === initialSerialized) {
+      clearStoredWhiteboard(whiteboard.filename, { sourceId: instanceId });
+    } else {
+      saveStoredWhiteboard(whiteboard.filename, current.canvas, {
+        sourceId: instanceId,
+      });
+    }
+  }, [
+    state.localRevision,
+    current.canvas,
+    currentSerialized,
+    initialSerialized,
+    whiteboard.filename,
+    instanceId,
+  ]);
 
   const handleChange = React.useCallback(
     (nextScene: BoardScene, edit: BoardEdit) => {
@@ -157,7 +246,11 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
           ...prev.entries.slice(start, prev.index + 1),
           { scene: nextScene, canvas: nextCanvas },
         ];
-        return { entries, index: entries.length - 1 };
+        return {
+          entries,
+          index: entries.length - 1,
+          localRevision: prev.localRevision + 1,
+        };
       });
     },
     [initialEntry],
@@ -165,20 +258,34 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
 
   const handleUndo = React.useCallback(() => {
     setState((prev) =>
-      prev.index > 0 ? { ...prev, index: prev.index - 1 } : prev,
+      prev.index > 0
+        ? {
+            ...prev,
+            index: prev.index - 1,
+            localRevision: prev.localRevision + 1,
+          }
+        : prev,
     );
   }, []);
 
   const handleRedo = React.useCallback(() => {
     setState((prev) =>
       prev.index < prev.entries.length - 1
-        ? { ...prev, index: prev.index + 1 }
+        ? {
+            ...prev,
+            index: prev.index + 1,
+            localRevision: prev.localRevision + 1,
+          }
         : prev,
     );
   }, []);
 
   const handleReset = React.useCallback(() => {
-    setState({ entries: [initialEntry], index: 0 });
+    setState((prev) => ({
+      entries: [initialEntry],
+      index: 0,
+      localRevision: prev.localRevision + 1,
+    }));
     setCreationTool("select");
     viewerRef.current?.fit();
   }, [initialEntry]);
@@ -392,7 +499,8 @@ function WhiteboardSession({ whiteboard, postTitle }: WhiteboardSessionProps) {
 /**
  * Interactive whiteboard view powered by `@quipu/ui`.
  * Accepts a parsed JSON Canvas 1.0 payload, projects it into `BoardScene`,
- * and losslessly patches visitor edits back onto the original `.canvas` for download.
+ * auto-saves visitor edits to browser localStorage, and losslessly patches
+ * them back onto the original `.canvas` for download.
  */
 export function WhiteboardView({ whiteboard, postTitle }: WhiteboardViewProps) {
   if (!whiteboard) {
