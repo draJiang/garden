@@ -30,7 +30,8 @@ test("converts garden-architecture.canvas accurately into BoardScene", () => {
   assert.equal(scene.edges.length, 4);
 
   const sidebar = scene.cards.find((c) => c.id === "node-sidebar");
-  assert.equal(sidebar?.kind, "note");
+  assert.equal(sidebar?.kind, "text");
+  assert.equal(sidebar?.title, undefined);
   assert.match(sidebar?.content ?? "", /Sidebar/);
 
   const fileCard = scene.cards.find((c) => c.id === "node-content");

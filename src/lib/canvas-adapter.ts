@@ -458,11 +458,12 @@ export function canvasToBoardScene(
       continue;
     }
 
-    // Standard JSON Canvas `text` nodes render as framed cards (`kind: "note"`),
-    // because `@quipu/ui` renders default-colored `kind: "text"` with a transparent surface.
+    // Standard JSON Canvas `text` nodes map directly to `@quipu/ui` `kind: "text"`,
+    // matching Quipu desktop and newly created T-tool text cards (no title bar;
+    // frameless when default-colored, framed when tinted).
     cards.push({
       ...baseFrame,
-      kind: "note",
+      kind: "text",
       content: typeof node.text === "string" ? node.text : "",
     });
   }
