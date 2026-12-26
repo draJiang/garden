@@ -76,7 +76,7 @@ function loadWhiteboard(filename?: string): WhiteboardData | null {
       filename: safeName,
       nodeCount: nodes.length,
       edgeCount: edges.length,
-      canvas: { nodes, edges },
+      canvas: { ...parsed, nodes, edges },
     };
   } catch {
     return null;

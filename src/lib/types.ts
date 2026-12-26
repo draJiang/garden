@@ -10,7 +10,10 @@ export interface JsonCanvasNode {
   subpath?: string;
   url?: string;
   label?: string;
+  background?: string;
+  backgroundStyle?: "cover" | "ratio" | "repeat";
   color?: string;
+  [key: string]: unknown;
 }
 
 export interface JsonCanvasEdge {
@@ -23,11 +26,13 @@ export interface JsonCanvasEdge {
   toEnd?: "none" | "arrow";
   color?: string;
   label?: string;
+  [key: string]: unknown;
 }
 
 export interface JsonCanvasDocument {
   nodes: JsonCanvasNode[];
   edges: JsonCanvasEdge[];
+  [key: string]: unknown;
 }
 
 export interface WhiteboardData {

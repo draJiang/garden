@@ -4,22 +4,31 @@ import * as React from "react";
 import { THEME_STORAGE_KEY } from "./ThemeScript";
 
 export type ThemeMode = "light" | "dark" | "system";
+export type ResolvedTheme = "light" | "dark";
 
 interface ThemeContextValue {
   mode: ThemeMode;
+  resolvedTheme: ResolvedTheme;
   setMode: (mode: ThemeMode) => void;
 }
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
-function applyTheme(mode: ThemeMode) {
-  const root = document.documentElement;
+function resolveTheme(mode: ThemeMode): ResolvedTheme {
   const prefersDark =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const isDark = mode === "dark" || (mode === "system" && prefersDark);
-  root.classList.toggle("dark", isDark);
+  return mode === "dark" || (mode === "system" && prefersDark)
+    ? "dark"
+    : "light";
+}
+
+function applyTheme(mode: ThemeMode): ResolvedTheme {
+  const resolved = resolveTheme(mode);
+  const root = document.documentElement;
+  root.classList.toggle("dark", resolved === "dark");
   root.dataset.themeMode = mode;
+  return resolved;
 }
 
 function readStoredMode(): ThemeMode {
@@ -34,24 +43,26 @@ function readStoredMode(): ThemeMode {
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = React.useState<ThemeMode>("system");
+  const [resolvedTheme, setResolvedTheme] =
+    React.useState<ResolvedTheme>("light");
 
   React.useEffect(() => {
     const stored = readStoredMode();
     setModeState(stored);
-    applyTheme(stored);
+    setResolvedTheme(applyTheme(stored));
   }, []);
 
   React.useEffect(() => {
     if (mode !== "system") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = () => applyTheme("system");
+    const handleChange = () => setResolvedTheme(applyTheme("system"));
     media.addEventListener("change", handleChange);
     return () => media.removeEventListener("change", handleChange);
   }, [mode]);
 
   const setMode = React.useCallback((next: ThemeMode) => {
     setModeState(next);
-    applyTheme(next);
+    setResolvedTheme(applyTheme(next));
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
@@ -59,7 +70,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const value = React.useMemo(() => ({ mode, setMode }), [mode, setMode]);
+  const value = React.useMemo(
+    () => ({ mode, resolvedTheme, setMode }),
+    [mode, resolvedTheme, setMode],
+  );
 
   return (
     <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
