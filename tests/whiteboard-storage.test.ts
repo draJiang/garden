@@ -12,7 +12,9 @@ import {
   getWhiteboardStorageKey,
   isValidJsonCanvasDocument,
   loadStoredWhiteboard,
+  loadStoredWhiteboardState,
   parseStoredWhiteboard,
+  parseStoredWhiteboardState,
   saveStoredWhiteboard,
   type StorageLike,
 } from "../src/lib/whiteboard-storage.ts";
@@ -201,3 +203,58 @@ test("handles storage access or quota errors without throwing", () => {
     false,
   );
 });
+
+test("persists and validates optional fileOverrides alongside canvas state", () => {
+  const storage = createMemoryStorage();
+  const sample = loadSampleCanvas("reading-flow.canvas");
+  const overrides = {
+    "notes/spatial-anchoring.md": "---\ntitle: Spatial Anchoring\n---\n\nEdited locally\n",
+  };
+
+  assert.equal(
+    saveStoredWhiteboard("reading-flow.canvas", sample, {
+      storage,
+      fileOverrides: overrides,
+      now: 1700000000123,
+    }),
+    true,
+  );
+
+  const restoredState = loadStoredWhiteboardState("reading-flow.canvas", storage);
+  assert.ok(restoredState);
+  assert.deepEqual(restoredState.canvas, sample);
+  assert.deepEqual(restoredState.fileOverrides, overrides);
+
+  // Backwards compatibility: legacy v1 records without fileOverrides load with empty overrides
+  const legacyRaw = JSON.stringify({
+    version: 1,
+    canvas: sample,
+    updatedAt: 1700000000000,
+  });
+  const legacyState = parseStoredWhiteboardState(legacyRaw);
+  assert.ok(legacyState);
+  assert.deepEqual(legacyState.fileOverrides, {});
+
+  // Rejects malformed fileOverrides shapes
+  assert.equal(
+    parseStoredWhiteboardState(
+      JSON.stringify({
+        version: 1,
+        canvas: sample,
+        fileOverrides: { "notes/a.md": 123 },
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parseStoredWhiteboardState(
+      JSON.stringify({
+        version: 1,
+        canvas: sample,
+        fileOverrides: ["bad"],
+      }),
+    ),
+    null,
+  );
+});
+

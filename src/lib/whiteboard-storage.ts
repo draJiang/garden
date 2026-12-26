@@ -13,10 +13,18 @@ const VALID_NODE_TYPES = new Set<JsonCanvasNode["type"]>([
   "group",
 ]);
 
+export type WhiteboardFileOverrides = Record<string, string>;
+
 export interface StoredWhiteboardRecord {
   version: 1;
   canvas: JsonCanvasDocument;
+  fileOverrides?: WhiteboardFileOverrides;
   updatedAt: number;
+}
+
+export interface StoredWhiteboardState {
+  canvas: JsonCanvasDocument;
+  fileOverrides: WhiteboardFileOverrides;
 }
 
 export interface StorageLike {
@@ -29,6 +37,7 @@ export interface SaveWhiteboardOptions {
   storage?: StorageLike | null;
   sourceId?: string;
   now?: number;
+  fileOverrides?: WhiteboardFileOverrides;
 }
 
 export interface ClearWhiteboardOptions {
@@ -42,6 +51,16 @@ const localListeners = new Map<string, Set<StorageChangeListener>>();
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isValidFileOverrides(value: unknown): value is WhiteboardFileOverrides {
+  if (!isPlainObject(value)) return false;
+  for (const [k, v] of Object.entries(value)) {
+    if (k.trim().length === 0 || typeof v !== "string") {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isValidCanvasNode(value: unknown): value is JsonCanvasNode {
@@ -107,16 +126,45 @@ function notifyLocalListeners(key: string, sourceId?: string) {
   }
 }
 
-export function parseStoredWhiteboard(
+export function parseStoredWhiteboardState(
   raw: string | null,
-): JsonCanvasDocument | null {
+): StoredWhiteboardState | null {
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isPlainObject(parsed)) return null;
     if (parsed.version !== WHITEBOARD_STORAGE_VERSION) return null;
     if (!isValidJsonCanvasDocument(parsed.canvas)) return null;
-    return parsed.canvas;
+    if (
+      parsed.fileOverrides !== undefined &&
+      !isValidFileOverrides(parsed.fileOverrides)
+    ) {
+      return null;
+    }
+    return {
+      canvas: parsed.canvas,
+      fileOverrides: parsed.fileOverrides ? { ...parsed.fileOverrides } : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseStoredWhiteboard(
+  raw: string | null,
+): JsonCanvasDocument | null {
+  return parseStoredWhiteboardState(raw)?.canvas ?? null;
+}
+
+export function loadStoredWhiteboardState(
+  filename: string,
+  storage?: StorageLike | null,
+): StoredWhiteboardState | null {
+  const target = storage === undefined ? getBrowserLocalStorage() : storage;
+  if (!target) return null;
+  try {
+    const raw = target.getItem(getWhiteboardStorageKey(filename));
+    return parseStoredWhiteboardState(raw);
   } catch {
     return null;
   }
@@ -126,14 +174,7 @@ export function loadStoredWhiteboard(
   filename: string,
   storage?: StorageLike | null,
 ): JsonCanvasDocument | null {
-  const target = storage === undefined ? getBrowserLocalStorage() : storage;
-  if (!target) return null;
-  try {
-    const raw = target.getItem(getWhiteboardStorageKey(filename));
-    return parseStoredWhiteboard(raw);
-  } catch {
-    return null;
-  }
+  return loadStoredWhiteboardState(filename, storage)?.canvas ?? null;
 }
 
 export function saveStoredWhiteboard(
@@ -148,9 +189,14 @@ export function saveStoredWhiteboard(
   if (!target) return false;
 
   const key = getWhiteboardStorageKey(filename);
+  const overrides =
+    options?.fileOverrides && Object.keys(options.fileOverrides).length > 0
+      ? { ...options.fileOverrides }
+      : undefined;
   const record: StoredWhiteboardRecord = {
     version: WHITEBOARD_STORAGE_VERSION,
     canvas,
+    ...(overrides ? { fileOverrides: overrides } : {}),
     updatedAt: options?.now ?? Date.now(),
   };
 

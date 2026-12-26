@@ -62,6 +62,8 @@ export interface MentionTarget {
   quote?: string;
   /** Markdown body (Note content or Highlight annotation). */
   content: string;
+  /** Verbatim source Markdown file contents (including YAML frontmatter) for lossless export. */
+  rawMarkdown?: string;
   /** Optional color name/preset from frontmatter. */
   color?: string;
 }

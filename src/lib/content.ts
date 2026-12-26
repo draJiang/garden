@@ -145,6 +145,7 @@ export function loadAllMentionTargets(
             content,
             (data ?? {}) as Record<string, unknown>,
             file.relPath,
+            raw,
           ),
         );
       } catch {
@@ -166,6 +167,7 @@ export function loadAllMentionTargets(
           content,
           (data ?? {}) as Record<string, unknown>,
           file.relPath,
+          raw,
         ),
       );
     } catch {
@@ -191,7 +193,7 @@ export function loadAllMentionTargets(
           if (!fm.book && !fm.source && !fm.conversation) {
             fm.book = bookDir.name;
           }
-          addTarget(parseHighlightMarkdown(content, fm, file.relPath));
+          addTarget(parseHighlightMarkdown(content, fm, file.relPath, raw));
         } catch {
           // Skip unreadable highlight files.
         }
@@ -212,6 +214,7 @@ export function loadAllMentionTargets(
           content,
           (data ?? {}) as Record<string, unknown>,
           file.relPath,
+          raw,
         ),
       );
     } catch {

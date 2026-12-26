@@ -95,6 +95,7 @@ export function parseNoteMarkdown(
   rawBody: string,
   frontmatter: Record<string, unknown>,
   relPath: string,
+  rawMarkdown?: string,
 ): MentionTarget {
   const normalizedPath = normalizeContentPath(relPath);
   const stem = basenameWithoutExt(normalizedPath);
@@ -138,6 +139,7 @@ export function parseNoteMarkdown(
     title,
     label: title,
     content: body,
+    ...(rawMarkdown !== undefined ? { rawMarkdown } : {}),
     ...(color ? { color } : {}),
   };
 }
@@ -146,6 +148,7 @@ export function parseHighlightMarkdown(
   rawBody: string,
   frontmatter: Record<string, unknown>,
   relPath: string,
+  rawMarkdown?: string,
 ): MentionTarget {
   const normalizedPath = normalizeContentPath(relPath);
   const stem = basenameWithoutExt(normalizedPath);
@@ -229,6 +232,7 @@ export function parseHighlightMarkdown(
     ...(source ? { source } : {}),
     ...(quote ? { quote } : {}),
     content: noteBody,
+    ...(rawMarkdown !== undefined ? { rawMarkdown } : {}),
     ...(color ? { color } : {}),
   };
 }
@@ -343,7 +347,11 @@ export function resolveFilePathToMentionTarget(
 ): MentionTarget | null {
   if (!catalog || !filePath || filePath.includes("*")) return null;
   const normalized = normalizeContentPath(filePath).toLowerCase();
-  if (!normalized.endsWith(".md")) return null;
+  if (!normalized) return null;
+  const lastSegment = normalized.split("/").pop() ?? normalized;
+  const hasNonMarkdownExt =
+    /\.[a-z0-9]{1,10}$/i.test(lastSegment) && !lastSegment.endsWith(".md");
+  if (hasNonMarkdownExt) return null;
   return resolveMentionTarget(filePath, catalog);
 }
 
@@ -706,3 +714,297 @@ export function computeMentionInsertFrame(
 
   return { x: Math.round(x), y: Math.round(y), width, height };
 }
+
+const FRONTMATTER_BLOCK_RE = /^(---(\r?\n)([\s\S]*?)\r?\n---(?:\r?\n|$))([\s\S]*)$/;
+const EMPTY_FRONTMATTER_RE = /^(---(\r?\n)---(?:\r?\n|$))([\s\S]*)$/;
+const YAML_TITLE_LINE_RE = /^([ \t]*title[ \t]*:).*$/m;
+
+function formatYamlScalar(value: string): string {
+  const singleLine = value.replace(/[\r\n]+/g, " ").trim();
+  if (!singleLine) return '""';
+  const needsQuotes =
+    /^[\s"'#&*!|>%@`?,[\]{}-]/.test(singleLine) ||
+    /[:#]\s|:\s*$|\s$/.test(singleLine) ||
+    /^(?:true|false|null|yes|no|on|off|~|[-+]?\d+(?:\.\d+)?)$/i.test(singleLine);
+  if (!needsQuotes) return singleLine;
+  const escaped = singleLine.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+function unquoteYamlScalar(rawValue: string): string {
+  const trimmed = rawValue.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed
+      .slice(1, -1)
+      .replace(/\\(["\\])/g, "$1");
+  }
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'");
+  }
+  return trimmed;
+}
+
+function splitSimpleFrontmatter(rawMarkdown: string): {
+  frontmatterBlock: string | null;
+  frontmatterBody: string | null;
+  frontmatter: Record<string, unknown>;
+  body: string;
+  eol: "\n" | "\r\n";
+} {
+  const normalizedBom = rawMarkdown.startsWith("\uFEFF")
+    ? rawMarkdown.slice(1)
+    : rawMarkdown;
+  const eol: "\n" | "\r\n" = normalizedBom.includes("\r\n") ? "\r\n" : "\n";
+
+  const emptyMatch = EMPTY_FRONTMATTER_RE.exec(normalizedBom);
+  if (emptyMatch) {
+    return {
+      frontmatterBlock: emptyMatch[1] ?? null,
+      frontmatterBody: "",
+      frontmatter: {},
+      body: emptyMatch[3] ?? "",
+      eol,
+    };
+  }
+
+  const match = FRONTMATTER_BLOCK_RE.exec(normalizedBom);
+  if (!match) {
+    return {
+      frontmatterBlock: null,
+      frontmatterBody: null,
+      frontmatter: {},
+      body: normalizedBom,
+      eol,
+    };
+  }
+
+  const fmText = match[3] ?? "";
+  const frontmatter: Record<string, unknown> = {};
+  for (const line of fmText.split(/\r?\n/)) {
+    const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
+    if (!kv) continue;
+    const key = kv[1]!;
+    const rawVal = kv[2] ?? "";
+    if (!rawVal.trim()) continue;
+    frontmatter[key] = unquoteYamlScalar(rawVal);
+  }
+
+  return {
+    frontmatterBlock: match[1] ?? null,
+    frontmatterBody: fmText,
+    frontmatter,
+    body: match[4] ?? "",
+    eol,
+  };
+}
+
+/**
+ * Inverse of `rewriteCardMarkdownMentions`: converts clickable `#note:...` /
+ * `#highlight:...` card links back into standard Obsidian `[[path|Label]]`
+ * wikilinks while leaving fenced/inline code and ordinary anchor links intact.
+ */
+export function restoreCardMarkdownMentions(
+  markdown: string,
+  catalog?: MentionCatalog,
+): string {
+  if (!markdown) return markdown;
+  const segments = markdown.split(
+    /(^(?:```|~~~)[^\n]*\n[\s\S]*?^(?:```|~~~)\s*$|`[^`\n]+`)/gm,
+  );
+  return segments
+    .map((segment, index) => {
+      if (index % 2 === 1) return segment;
+      return segment.replace(
+        /(!?)\[([^\]]+)\]\(#([^)\s]+)\)/g,
+        (full, bang: string, rawLabel: string, rawFragment: string) => {
+          if (bang === "!") return full;
+          const decoded = safeDecodeURIComponent(rawFragment).trim();
+          const prefixMatch = /^(note|highlight):(.+)$/i.exec(decoded);
+          if (!prefixMatch) return full;
+
+          const resolved = catalog?.[decoded];
+          const relPath = resolved?.relPath ?? normalizeContentPath(prefixMatch[2]!);
+          if (!relPath) return full;
+          const linkPath = stripMarkdownExt(relPath);
+          const stem = basenameWithoutExt(relPath);
+          const cleanLabel = rawLabel.trim();
+          if (!cleanLabel || cleanLabel === linkPath || cleanLabel === stem) {
+            return `[[${linkPath}]]`;
+          }
+          return `[[${linkPath}|${cleanLabel}]]`;
+        },
+      );
+    })
+    .join("");
+}
+
+/**
+ * Reconstructs clean Obsidian-compatible Markdown when a `MentionTarget` has no
+ * verbatim `rawMarkdown` (for example, synthetic fixtures in tests).
+ */
+export function reconstructMentionMarkdown(target: MentionTarget): string {
+  if (target.kind === "highlight") {
+    const lines: string[] = [];
+    const fmLines: string[] = [];
+    if (target.source) {
+      fmLines.push(`source: ${formatYamlScalar(target.source)}`);
+    }
+    if (target.color) {
+      fmLines.push(`color: ${formatYamlScalar(target.color)}`);
+    }
+    if (fmLines.length > 0) {
+      lines.push("---", ...fmLines, "---", "");
+    }
+    if (target.quote) {
+      const quoted = target.quote
+        .split(/\r?\n/)
+        .map((line) => `> ${line}`)
+        .join("\n");
+      lines.push(quoted);
+    }
+    if (target.content.trim()) {
+      if (target.quote) lines.push("");
+      lines.push(target.content.trim());
+    }
+    const text = lines.join("\n").trim();
+    return text ? `${text}\n` : "";
+  }
+
+  const stem = basenameWithoutExt(target.relPath);
+  const parts: string[] = [];
+  if (target.title && target.title !== stem) {
+    parts.push(`# ${target.title}`);
+  }
+  if (target.content.trim()) {
+    parts.push(target.content.trim());
+  }
+  const text = parts.join("\n\n").trim();
+  return text ? `${text}\n` : "";
+}
+
+/**
+ * Updates a file-backed Note's raw Markdown after an inline whiteboard edit,
+ * preserving original YAML frontmatter (updating `title:` only if present) and
+ * restoring rewritten mention chips back to `[[wikilink]]` syntax.
+ */
+export function updateNoteRawMarkdown(
+  target: MentionTarget,
+  edit: { content: string; title?: string },
+  catalog?: MentionCatalog,
+): string {
+  const restoredBody = restoreCardMarkdownMentions(edit.content, catalog)
+    .replace(/\r\n/g, "\n")
+    .trim();
+  const nextTitle = edit.title !== undefined ? edit.title.trim() : undefined;
+
+  if (target.rawMarkdown === undefined) {
+    const updatedTarget: MentionTarget = {
+      ...target,
+      title: nextTitle !== undefined && nextTitle.length > 0 ? nextTitle : target.title,
+      content: restoredBody,
+    };
+    return reconstructMentionMarkdown(updatedTarget);
+  }
+
+  const split = splitSimpleFrontmatter(target.rawMarkdown);
+  const eol = split.eol;
+  const normalizedBody = restoredBody.replace(/\n/g, eol);
+  const trimmedOrigBody = split.body.trimStart();
+  const origHasLeadingH1 = /^#\s+.+(?:\r?\n|$)/.test(trimmedOrigBody);
+
+  if (split.frontmatterBlock !== null && split.frontmatterBody !== null) {
+    const hasFmTitle = YAML_TITLE_LINE_RE.test(split.frontmatterBody);
+    let nextFmBody = split.frontmatterBody;
+
+    if (hasFmTitle && nextTitle !== undefined) {
+      nextFmBody = split.frontmatterBody.replace(
+        YAML_TITLE_LINE_RE,
+        `$1 ${formatYamlScalar(nextTitle)}`,
+      );
+    }
+
+    const fmHeader =
+      nextFmBody.length > 0
+        ? `---${eol}${nextFmBody}${eol}---`
+        : `---${eol}---`;
+
+    let finalBody = normalizedBody;
+    if (!hasFmTitle) {
+      if (origHasLeadingH1) {
+        const headingTitle =
+          nextTitle !== undefined && nextTitle.length > 0
+            ? nextTitle
+            : target.title;
+        finalBody = normalizedBody
+          ? `# ${headingTitle}${eol}${eol}${normalizedBody}`
+          : `# ${headingTitle}`;
+      } else if (
+        nextTitle !== undefined &&
+        nextTitle.length > 0 &&
+        nextTitle !== target.title
+      ) {
+        finalBody = normalizedBody
+          ? `# ${nextTitle}${eol}${eol}${normalizedBody}`
+          : `# ${nextTitle}`;
+      }
+    }
+
+    return finalBody ? `${fmHeader}${eol}${eol}${finalBody}${eol}` : `${fmHeader}${eol}`;
+  }
+
+  let finalBody = normalizedBody;
+  if (origHasLeadingH1) {
+    const headingTitle =
+      nextTitle !== undefined && nextTitle.length > 0 ? nextTitle : target.title;
+    finalBody = normalizedBody
+      ? `# ${headingTitle}${eol}${eol}${normalizedBody}`
+      : `# ${headingTitle}`;
+  } else if (
+    nextTitle !== undefined &&
+    nextTitle.length > 0 &&
+    nextTitle !== target.title
+  ) {
+    finalBody = normalizedBody
+      ? `# ${nextTitle}${eol}${eol}${normalizedBody}`
+      : `# ${nextTitle}`;
+  }
+
+  return finalBody ? `${finalBody}${eol}` : "";
+}
+
+/**
+ * Re-parses any targets in `catalog` that have client-side raw Markdown edits
+ * (`fileOverrides` keyed by normalized `relPath`), without requiring Node fs/gray-matter.
+ */
+export function applyFileOverridesToCatalog(
+  catalog: MentionCatalog | undefined,
+  fileOverrides: Readonly<Record<string, string>> | undefined,
+): MentionCatalog | undefined {
+  if (!catalog || !fileOverrides) return catalog;
+  const overrideKeys = Object.keys(fileOverrides);
+  if (overrideKeys.length === 0) return catalog;
+
+  let changed = false;
+  const next: MentionCatalog = {};
+  for (const [key, target] of Object.entries(catalog)) {
+    const overrideRaw = fileOverrides[target.relPath];
+    if (overrideRaw === undefined) {
+      next[key] = target;
+      continue;
+    }
+    changed = true;
+    const { frontmatter, body } = splitSimpleFrontmatter(overrideRaw);
+    const reparsed =
+      target.kind === "highlight"
+        ? parseHighlightMarkdown(body, frontmatter, target.relPath, overrideRaw)
+        : parseNoteMarkdown(body, frontmatter, target.relPath, overrideRaw);
+    next[key] = {
+      ...reparsed,
+      ...(reparsed.id ? {} : target.id ? { id: target.id } : {}),
+      ...(reparsed.source ? {} : target.source ? { source: target.source } : {}),
+    };
+  }
+
+  return changed ? next : catalog;
+}
+

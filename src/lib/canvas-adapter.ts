@@ -835,7 +835,9 @@ export function applyBoardEditToCanvas(
 
     case "update-card-content": {
       const index = canvas.nodes.findIndex(
-        (node) => node.id === edit.id && node.type === "text",
+        (node) =>
+          node.id === edit.id &&
+          (node.type === "text" || node.type === "file"),
       );
       if (index === -1) return canvas;
       const target = canvas.nodes[index]!;
@@ -845,6 +847,12 @@ export function applyBoardEditToCanvas(
               Math.min(CARD_MAX_SIZE, Math.max(CARD_MIN_SIZE, edit.height)),
             )
           : target.height;
+      if (target.type === "file") {
+        if (target.height === nextHeight) return canvas;
+        const nodes = canvas.nodes.slice();
+        nodes[index] = { ...target, height: nextHeight };
+        return { ...canvas, nodes };
+      }
       if ((target.text ?? "") === edit.content && target.height === nextHeight) {
         return canvas;
       }

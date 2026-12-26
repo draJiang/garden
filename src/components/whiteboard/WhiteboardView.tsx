@@ -36,14 +36,26 @@ import {
   serializeJsonCanvas,
 } from "@/lib/canvas-adapter";
 import {
+  buildCanvasExportPayload,
+  formatCanvasExportLabel,
+  planCanvasExport,
+} from "@/lib/canvas-export";
+import {
+  applyFileOverridesToCatalog,
   computeMentionInsertFrame,
+  normalizeContentPath,
+  resolveFilePathToMentionTarget,
   resolveMentionTarget,
+  rewriteCardMarkdownMentions,
+  stripMarkdownExt,
+  updateNoteRawMarkdown,
 } from "@/lib/mentions";
 import {
   clearStoredWhiteboard,
-  loadStoredWhiteboard,
+  loadStoredWhiteboardState,
   saveStoredWhiteboard,
   subscribeWhiteboardStorage,
+  type WhiteboardFileOverrides,
 } from "@/lib/whiteboard-storage";
 import type {
   JsonCanvasDocument,
@@ -74,6 +86,7 @@ export interface WhiteboardViewProps {
 interface HistoryEntry {
   scene: BoardScene;
   canvas: JsonCanvasDocument;
+  fileOverrides: WhiteboardFileOverrides;
 }
 
 interface SessionState {
@@ -138,18 +151,62 @@ function renderCanvasCustomCard(card: Card): React.ReactNode {
   );
 }
 
-function downloadCanvas(filename: string, canvas: JsonCanvasDocument) {
-  const safeFilename = filename.endsWith(".canvas")
-    ? filename
-    : `${filename}.canvas`;
-  const payload = serializeJsonCanvas(canvas);
-  const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+function triggerDownload(
+  filename: string,
+  mimeType: string,
+  bytes: Uint8Array<ArrayBuffer>,
+) {
+  const blob = new Blob([bytes], { type: mimeType });
   const href = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = href;
-  anchor.download = safeFilename;
+  anchor.download = filename;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+function syncEditedFileCardInScene(
+  scene: BoardScene,
+  baseTarget: MentionTarget,
+  updatedTarget: MentionTarget,
+  effectiveMentions?: MentionCatalog,
+): BoardScene {
+  const targetPathNoExt = stripMarkdownExt(
+    normalizeContentPath(baseTarget.relPath).toLowerCase(),
+  );
+  const nextContent = rewriteCardMarkdownMentions(
+    updatedTarget.content,
+    effectiveMentions,
+  );
+  let changed = false;
+
+  const cards = scene.cards.map((card) => {
+    if (
+      card.kind !== "note" ||
+      !isCanvasCardMeta(card.data) ||
+      card.data.canvasType !== "file"
+    ) {
+      return card;
+    }
+    const matchesKey =
+      card.data.targetKey !== undefined &&
+      card.data.targetKey === baseTarget.key;
+    const matchesPath =
+      stripMarkdownExt(normalizeContentPath(card.data.file).toLowerCase()) ===
+      targetPathNoExt;
+    if (!matchesKey && !matchesPath) return card;
+    if (card.title === updatedTarget.title && card.content === nextContent) {
+      return card;
+    }
+    changed = true;
+    return {
+      ...card,
+      title: updatedTarget.title,
+      content: nextContent,
+    };
+  });
+
+  return changed ? { ...scene, cards } : scene;
 }
 
 function buildInsertedMentionEntry(
@@ -158,7 +215,16 @@ function buildInsertedMentionEntry(
   viewport: ReturnType<BoardHandle["getViewport"]>,
   mentions?: MentionCatalog,
 ): { entry: HistoryEntry; edit: BoardEdit; card: Card } {
-  const frame = computeMentionInsertFrame(target, viewport, base.scene.cards);
+  const effectiveMentions = applyFileOverridesToCatalog(
+    mentions,
+    base.fileOverrides,
+  );
+  const effectiveTarget = effectiveMentions?.[target.key] ?? target;
+  const frame = computeMentionInsertFrame(
+    effectiveTarget,
+    viewport,
+    base.scene.cards,
+  );
   const existingIds = new Set<string>([
     ...base.canvas.nodes.map((n) => n.id),
     ...base.canvas.edges.map((e) => e.id),
@@ -166,15 +232,19 @@ function buildInsertedMentionEntry(
     ...base.scene.groups.map((g) => g.id),
   ]);
   const card = mentionTargetToCard(
-    target,
-    { id: createMentionCardId(target, existingIds), ...frame },
-    mentions,
+    effectiveTarget,
+    { id: createMentionCardId(effectiveTarget, existingIds), ...frame },
+    effectiveMentions,
   );
   const edit: BoardEdit = { type: "create-card", card };
   const nextScene = applyBoardEdit(base.scene, edit);
   const nextCanvas = applyBoardEditToCanvas(base.canvas, edit);
   return {
-    entry: { scene: nextScene, canvas: nextCanvas },
+    entry: {
+      scene: nextScene,
+      canvas: nextCanvas,
+      fileOverrides: base.fileOverrides,
+    },
     edit,
     card,
   };
@@ -206,6 +276,7 @@ function WhiteboardSession({
     () => ({
       scene: canvasToBoardScene(whiteboard.canvas, mentions),
       canvas: whiteboard.canvas,
+      fileOverrides: {},
     }),
     [whiteboard.canvas, mentions],
   );
@@ -255,9 +326,22 @@ function WhiteboardSession({
     () => serializeJsonCanvas(current.canvas),
     [current.canvas],
   );
+  const hasFileOverrides = Object.keys(current.fileOverrides).length > 0;
   const canUndo = state.index > 0;
   const canRedo = state.index < state.entries.length - 1;
-  const isDirty = currentSerialized !== initialSerialized;
+  const isDirty = currentSerialized !== initialSerialized || hasFileOverrides;
+
+  const exportPlan = React.useMemo(
+    () =>
+      planCanvasExport(
+        whiteboard.filename,
+        current.canvas,
+        mentions,
+        current.fileOverrides,
+      ),
+    [whiteboard.filename, current.canvas, mentions, current.fileOverrides],
+  );
+  const exportLabel = formatCanvasExportLabel(exportPlan, isDirty);
 
   React.useEffect(() => {
     const initialCardId = initialInsertedCardIdRef.current;
@@ -268,7 +352,7 @@ function WhiteboardSession({
 
   React.useEffect(() => {
     const applyStored = (onlyIfUntouched: boolean) => {
-      const stored = loadStoredWhiteboard(whiteboard.filename);
+      const stored = loadStoredWhiteboardState(whiteboard.filename);
       if (!stored) {
         if (!onlyIfUntouched) {
           setState((prev) => ({
@@ -280,7 +364,11 @@ function WhiteboardSession({
         return;
       }
 
-      if (serializeJsonCanvas(stored) === initialSerialized) {
+      const storedHasOverrides = Object.keys(stored.fileOverrides).length > 0;
+      if (
+        serializeJsonCanvas(stored.canvas) === initialSerialized &&
+        !storedHasOverrides
+      ) {
         clearStoredWhiteboard(whiteboard.filename, { sourceId: instanceId });
         if (!onlyIfUntouched) {
           setState((prev) => ({
@@ -292,9 +380,14 @@ function WhiteboardSession({
         return;
       }
 
+      const effectiveMentions = applyFileOverridesToCatalog(
+        mentions,
+        stored.fileOverrides,
+      );
       const restoredEntry: HistoryEntry = {
-        scene: canvasToBoardScene(stored, mentions),
-        canvas: stored,
+        scene: canvasToBoardScene(stored.canvas, effectiveMentions),
+        canvas: stored.canvas,
+        fileOverrides: stored.fileOverrides,
       };
       setState((prev) => {
         if (onlyIfUntouched && prev.localRevision > 0) return prev;
@@ -318,18 +411,19 @@ function WhiteboardSession({
     if (state.localRevision === lastPersistedRevisionRef.current) return;
     lastPersistedRevisionRef.current = state.localRevision;
 
-    if (currentSerialized === initialSerialized) {
+    if (!isDirty) {
       clearStoredWhiteboard(whiteboard.filename, { sourceId: instanceId });
     } else {
       saveStoredWhiteboard(whiteboard.filename, current.canvas, {
         sourceId: instanceId,
+        fileOverrides: current.fileOverrides,
       });
     }
   }, [
     state.localRevision,
     current.canvas,
-    currentSerialized,
-    initialSerialized,
+    current.fileOverrides,
+    isDirty,
     whiteboard.filename,
     instanceId,
   ]);
@@ -339,10 +433,77 @@ function WhiteboardSession({
       setState((prev) => {
         const active = prev.entries[prev.index] ?? initialEntry;
         const nextCanvas = applyBoardEditToCanvas(active.canvas, edit);
+        let nextFileOverrides = active.fileOverrides;
+        let resolvedScene = nextScene;
+
+        if (edit.type === "update-card-content") {
+          const editedNode = active.canvas.nodes.find(
+            (node) => node.id === edit.id,
+          );
+          if (
+            editedNode?.type === "file" &&
+            typeof editedNode.file === "string"
+          ) {
+            const baseTarget = resolveFilePathToMentionTarget(
+              editedNode.file,
+              mentions,
+            );
+            if (baseTarget && baseTarget.kind === "note") {
+              const prevEffectiveMentions = applyFileOverridesToCatalog(
+                mentions,
+                active.fileOverrides,
+              );
+              const currentTarget =
+                resolveFilePathToMentionTarget(
+                  editedNode.file,
+                  prevEffectiveMentions,
+                ) ?? baseTarget;
+              const nextRaw = updateNoteRawMarkdown(
+                currentTarget,
+                { content: edit.content, title: edit.title },
+                prevEffectiveMentions,
+              );
+
+              if (
+                baseTarget.rawMarkdown !== undefined &&
+                nextRaw === baseTarget.rawMarkdown
+              ) {
+                if (baseTarget.relPath in active.fileOverrides) {
+                  const copy = { ...active.fileOverrides };
+                  delete copy[baseTarget.relPath];
+                  nextFileOverrides = copy;
+                }
+              } else {
+                nextFileOverrides = {
+                  ...active.fileOverrides,
+                  [baseTarget.relPath]: nextRaw,
+                };
+              }
+
+              const nextEffectiveMentions = applyFileOverridesToCatalog(
+                mentions,
+                nextFileOverrides,
+              );
+              const updatedTarget =
+                nextEffectiveMentions?.[baseTarget.key] ?? baseTarget;
+              resolvedScene = syncEditedFileCardInScene(
+                nextScene,
+                baseTarget,
+                updatedTarget,
+                nextEffectiveMentions,
+              );
+            }
+          }
+        }
+
         const start = Math.max(0, prev.index - (MAX_HISTORY_STEPS - 1));
         const entries = [
           ...prev.entries.slice(start, prev.index + 1),
-          { scene: nextScene, canvas: nextCanvas },
+          {
+            scene: resolvedScene,
+            canvas: nextCanvas,
+            fileOverrides: nextFileOverrides,
+          },
         ];
         return {
           entries,
@@ -351,7 +512,7 @@ function WhiteboardSession({
         };
       });
     },
-    [initialEntry],
+    [initialEntry, mentions],
   );
 
   const openMention = React.useCallback(
@@ -442,9 +603,10 @@ function WhiteboardSession({
     viewerRef.current?.fit();
   }, [initialEntry]);
 
-  const handleDownload = React.useCallback(() => {
-    downloadCanvas(whiteboard.filename, current.canvas);
-  }, [whiteboard.filename, current.canvas]);
+  const handleExport = React.useCallback(() => {
+    const payload = buildCanvasExportPayload(exportPlan);
+    triggerDownload(payload.filename, payload.mimeType, payload.bytes);
+  }, [exportPlan]);
 
   const handleKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
@@ -553,17 +715,13 @@ function WhiteboardSession({
           type="button"
           variant="ghost"
           size="compact"
-          onClick={handleDownload}
-          aria-label={`Download ${whiteboard.filename}`}
-          title={
-            isDirty
-              ? `Download edited ${whiteboard.filename}`
-              : `Download ${whiteboard.filename}`
-          }
+          onClick={handleExport}
+          aria-label={exportLabel}
+          title={exportLabel}
           className="relative gap-1.5 text-muted-foreground hover:text-foreground"
         >
           <Download className="size-3.5" />
-          <span className="hidden font-mono text-[11px] sm:inline">.canvas</span>
+          <span className="hidden text-[11px] font-medium sm:inline">Export</span>
           {isDirty ? (
             <span
               aria-hidden="true"
