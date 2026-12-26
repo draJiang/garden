@@ -43,57 +43,73 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Unified 40px top titlebar matching Quipu client */}
-      <header className="flex h-10 shrink-0 items-center border-b border-border bg-muted/30">
-        {/* Mobile titlebar (< md): [Menu] Active Post Title [Whiteboard toggle] */}
-        <div className="flex h-full w-full items-center gap-1.5 px-2 md:hidden">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-compact"
-            onClick={() => setMobileDrawerOpen(true)}
-            aria-label="Open sidebar"
-            className="text-muted-foreground"
-          >
-            <PanelLeft className="size-4" />
-          </Button>
-          <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground select-none">
-            {post.title}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-compact"
-            aria-label={isMobileWhiteboard ? "Show article" : "Show whiteboard"}
-            aria-pressed={isMobileWhiteboard}
-            title={isMobileWhiteboard ? "Show article" : "Show whiteboard"}
-            onClick={() =>
-              setMobilePane((prev) =>
-                prev === "article" ? "whiteboard" : "article",
-              )
-            }
-            className={cn(
-              "relative text-muted-foreground",
-              isMobileWhiteboard &&
-                "bg-sidebar-accent text-sidebar-accent-foreground",
-            )}
-          >
-            <Layers className="size-4" />
-            {post.hasWhiteboard && !isMobileWhiteboard ? (
-              <span
-                aria-hidden="true"
-                className="absolute right-1 top-1 size-1.5 rounded-full bg-board-selection"
-              />
-            ) : null}
-          </Button>
-        </div>
+      {/* Mobile titlebar (< md): [Menu] Active Post Title [Whiteboard toggle] */}
+      <header className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border bg-muted/30 px-2 md:hidden">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-compact"
+          onClick={() => setMobileDrawerOpen(true)}
+          aria-label="Open sidebar"
+          className="text-muted-foreground"
+        >
+          <PanelLeft className="size-4" />
+        </Button>
+        <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground select-none">
+          {post.title}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-compact"
+          aria-label={isMobileWhiteboard ? "Show article" : "Show whiteboard"}
+          aria-pressed={isMobileWhiteboard}
+          title={isMobileWhiteboard ? "Show article" : "Show whiteboard"}
+          onClick={() =>
+            setMobilePane((prev) =>
+              prev === "article" ? "whiteboard" : "article",
+            )
+          }
+          className={cn(
+            "relative text-muted-foreground",
+            isMobileWhiteboard &&
+              "bg-sidebar-accent text-sidebar-accent-foreground",
+          )}
+        >
+          <Layers className="size-4" />
+          {post.hasWhiteboard && !isMobileWhiteboard ? (
+            <span
+              aria-hidden="true"
+              className="absolute right-1 top-1 size-1.5 rounded-full bg-board-selection"
+            />
+          ) : null}
+        </Button>
+      </header>
 
-        {/* Tablet & desktop titlebar (md+): synced 2-pane header */}
-        <div className="hidden h-full w-full items-center md:flex">
-          <div
-            style={leftPaneStyle}
-            className="flex h-full min-w-0 items-center gap-1.5 px-2.5"
-          >
+      {/* Mobile single-pane view */}
+      <div className="min-h-0 flex-1 overflow-hidden md:hidden">
+        {isMobileWhiteboard ? (
+          <WhiteboardView whiteboard={post.whiteboard} postTitle={post.title} />
+        ) : (
+          <ArticleView
+            title={post.title}
+            date={post.date}
+            content={post.content}
+            isAbout={post.isAbout}
+          />
+        )}
+      </div>
+
+      {/* Tablet & desktop resizable 2-pane split with full-height continuous divider */}
+      <div
+        ref={splitContainerRef}
+        className="hidden h-full min-h-0 flex-1 overflow-hidden md:flex"
+      >
+        <div
+          style={leftPaneStyle}
+          className="flex h-full min-w-0 flex-col overflow-hidden"
+        >
+          <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border bg-muted/30 px-2.5">
             {/* Always show drawer button on tablet (< lg); show expand button on desktop when collapsed */}
             <Button
               type="button"
@@ -122,13 +138,42 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
               {post.title}
             </span>
           </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <ArticleView
+              title={post.title}
+              date={post.date}
+              content={post.content}
+              isAbout={post.isAbout}
+            />
+          </div>
+        </div>
 
-          <div aria-hidden="true" className="h-full w-px shrink-0 bg-border" />
+        <ResizeHandle
+          ariaLabel="Resize article and whiteboard panes"
+          value={Math.round(splitRatio * 100)}
+          min={Math.round(MIN_SPLIT_RATIO * 100)}
+          max={Math.round(MAX_SPLIT_RATIO * 100)}
+          keyboardStep={4}
+          onDragStart={() => {
+            const width =
+              splitContainerRef.current?.getBoundingClientRect().width ?? 0;
+            return width * splitRatio;
+          }}
+          onDragMove={(_clientX, startPx, deltaX) => {
+            const width =
+              splitContainerRef.current?.getBoundingClientRect().width ?? 0;
+            if (width <= 0) return;
+            setSplitRatio((startPx + deltaX) / width);
+          }}
+          onStep={(nextPercent) => setSplitRatio(nextPercent / 100)}
+          onReset={resetSplitRatio}
+        />
 
-          <div
-            style={rightPaneStyle}
-            className="flex h-full min-w-0 items-center gap-2 px-3 text-xs text-muted-foreground select-none"
-          >
+        <div
+          style={rightPaneStyle}
+          className="flex h-full min-w-0 flex-col overflow-hidden"
+        >
+          <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-3 text-xs text-muted-foreground select-none">
             <Layers className="size-3.5 shrink-0" />
             <span className="font-medium text-foreground/85">Whiteboard</span>
             {post.whiteboard ? (
@@ -139,64 +184,12 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
               <span className="text-[11px] text-muted-foreground/75">Empty</span>
             )}
           </div>
-        </div>
-      </header>
-
-      {/* Mobile single-pane view */}
-      <div className="min-h-0 flex-1 overflow-hidden md:hidden">
-        {isMobileWhiteboard ? (
-          <WhiteboardView whiteboard={post.whiteboard} postTitle={post.title} />
-        ) : (
-          <ArticleView
-            title={post.title}
-            date={post.date}
-            content={post.content}
-            isAbout={post.isAbout}
-          />
-        )}
-      </div>
-
-      {/* Tablet & desktop resizable 2-pane split */}
-      <div
-        ref={splitContainerRef}
-        className="hidden min-h-0 flex-1 overflow-hidden md:flex"
-      >
-        <div
-          style={leftPaneStyle}
-          className="h-full min-w-0 overflow-hidden"
-        >
-          <ArticleView
-            title={post.title}
-            date={post.date}
-            content={post.content}
-            isAbout={post.isAbout}
-          />
-        </div>
-
-        <ResizeHandle
-          ariaLabel="Resize article and whiteboard panes"
-          value={Math.round(splitRatio * 100)}
-          min={Math.round(MIN_SPLIT_RATIO * 100)}
-          max={Math.round(MAX_SPLIT_RATIO * 100)}
-          keyboardStep={4}
-          onDragStart={() => {
-            const width = splitContainerRef.current?.getBoundingClientRect().width ?? 0;
-            return width * splitRatio;
-          }}
-          onDragMove={(_clientX, startPx, deltaX) => {
-            const width = splitContainerRef.current?.getBoundingClientRect().width ?? 0;
-            if (width <= 0) return;
-            setSplitRatio((startPx + deltaX) / width);
-          }}
-          onStep={(nextPercent) => setSplitRatio(nextPercent / 100)}
-          onReset={resetSplitRatio}
-        />
-
-        <div
-          style={rightPaneStyle}
-          className="h-full min-w-0 overflow-hidden"
-        >
-          <WhiteboardView whiteboard={post.whiteboard} postTitle={post.title} />
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <WhiteboardView
+              whiteboard={post.whiteboard}
+              postTitle={post.title}
+            />
+          </div>
         </div>
       </div>
     </div>

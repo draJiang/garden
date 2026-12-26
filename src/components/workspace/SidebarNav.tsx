@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Info, Layers } from "lucide-react";
+import { Layers } from "lucide-react";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 import type { YearGroup } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -39,7 +39,6 @@ export function SidebarNav({ aboutTitle, groups, onNavigate }: SidebarNavProps) 
               : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
           )}
         >
-          <Info className="size-[16px] shrink-0" />
           <span className="truncate">{aboutTitle}</span>
         </Link>
 
@@ -59,26 +58,33 @@ export function SidebarNav({ aboutTitle, groups, onNavigate }: SidebarNavProps) 
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                        "flex w-full flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-sm transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
                         active
-                          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
                           : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
                       )}
                     >
-                      <span className="min-w-0 flex-1 truncate">{post.title}</span>
-                      <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="flex w-full min-w-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "min-w-0 truncate leading-snug",
+                            active && "font-medium",
+                          )}
+                        >
+                          {post.title}
+                        </span>
                         {post.hasWhiteboard ? (
                           <Layers
                             aria-label="Has whiteboard"
-                            className="size-3.5 text-muted-foreground/75"
+                            className="size-3.5 shrink-0 text-muted-foreground/75"
                           />
                         ) : null}
-                        {post.monthDay ? (
-                          <span className="text-xs tabular-nums text-muted-foreground/80">
-                            {post.monthDay}
-                          </span>
-                        ) : null}
                       </span>
+                      {post.monthDay ? (
+                        <span className="text-xs leading-tight font-normal tabular-nums text-muted-foreground/75">
+                          {post.monthDay}
+                        </span>
+                      ) : null}
                     </Link>
                   </li>
                 );
