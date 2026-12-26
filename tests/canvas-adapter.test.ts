@@ -6,6 +6,7 @@ import {
   applyBoardEditToCanvas,
   canvasToBoardScene,
   mapCanvasColorToCardColor,
+  mapCardColorToCanvasPreset,
   serializeJsonCanvas,
 } from "../src/lib/canvas-adapter.ts";
 import type { JsonCanvasDocument } from "../src/lib/types.ts";
@@ -64,7 +65,7 @@ test("converts reading-flow.canvas groups and computes contained nodeIds", () =>
   assert.deepEqual(scene.groups[0]?.nodeIds, ["rf-1", "rf-2", "rf-3"]);
 });
 
-test("maps JSON Canvas 1.0 presets, hex colors, and edge defaults", () => {
+test("maps JSON Canvas 1.0 presets, hex colors, reverse Quipu presets, and edge defaults", () => {
   assert.equal(mapCanvasColorToCardColor("1"), "rose");
   assert.equal(mapCanvasColorToCardColor("2"), "amber");
   assert.equal(mapCanvasColorToCardColor("3"), "amber");
@@ -76,6 +77,12 @@ test("maps JSON Canvas 1.0 presets, hex colors, and edge defaults", () => {
   assert.equal(mapCanvasColorToCardColor("#f59e0b"), "amber");
   assert.equal(mapCanvasColorToCardColor("#e11d48"), "rose");
   assert.equal(mapCanvasColorToCardColor("#808080"), "default");
+
+  assert.equal(mapCardColorToCanvasPreset("rose"), "1");
+  assert.equal(mapCardColorToCanvasPreset("amber"), "3");
+  assert.equal(mapCardColorToCanvasPreset("green"), "4");
+  assert.equal(mapCardColorToCanvasPreset("blue"), "5");
+  assert.equal(mapCardColorToCanvasPreset("default"), undefined);
 
   const doc: JsonCanvasDocument = {
     nodes: [
@@ -216,10 +223,145 @@ test("applyBoardEditToCanvas patches move, clone, and connect losslessly", () =>
     toSide: "left",
   });
 
-  // Original document must remain untouched.
   assert.equal(JSON.stringify(original), snapshot);
-  // Serialized output is valid JSON ending with a newline.
   const json = serializeJsonCanvas(connected);
   assert.ok(json.endsWith("\n"));
   assert.deepEqual(JSON.parse(json), connected);
+});
+
+test("applyBoardEditToCanvas losslessly syncs full editing: edges, groups, text cards, resize, recolor, and delete-selection", () => {
+  const base: JsonCanvasDocument = {
+    nodes: [
+      { id: "n1", type: "text", x: 0, y: 0, width: 200, height: 100, text: "Alpha", color: "#7c3aed" },
+      { id: "n2", type: "text", x: 300, y: 0, width: 200, height: 100, text: "Beta" },
+    ],
+    edges: [
+      { id: "e1", fromNode: "n1", fromSide: "right", toNode: "n2", toSide: "left" },
+    ],
+  };
+
+  // Edge update (color -> "4", label, arrow -> "both") & reconnect
+  let doc = applyBoardEditToCanvas(base, {
+    type: "update-edge",
+    id: "e1",
+    patch: { color: "green", label: "supports", arrow: "both" },
+  });
+  assert.deepEqual(doc.edges[0], {
+    id: "e1",
+    fromNode: "n1",
+    fromSide: "right",
+    toNode: "n2",
+    toSide: "left",
+    label: "supports",
+    color: "4",
+    fromEnd: "arrow",
+    toEnd: "arrow",
+  });
+
+  // Reset edge color to default omits color
+  doc = applyBoardEditToCanvas(doc, {
+    type: "update-edge",
+    id: "e1",
+    patch: { color: "default", arrow: "none", label: "" },
+  });
+  assert.equal("color" in doc.edges[0]!, false);
+  assert.equal("label" in doc.edges[0]!, false);
+  assert.equal(doc.edges[0]!.fromEnd, undefined);
+  assert.equal(doc.edges[0]!.toEnd, "none");
+
+  doc = applyBoardEditToCanvas(doc, {
+    type: "reconnect-edge",
+    id: "e1",
+    source: "n2",
+    sourceSide: "bottom",
+    target: "n1",
+    targetSide: "top",
+  });
+  assert.equal(doc.edges[0]!.fromNode, "n2");
+  assert.equal(doc.edges[0]!.toNode, "n1");
+  assert.equal(doc.edges[0]!.toEnd, "none");
+
+  // Create group, rename, recolor, resize, move-selection
+  doc = applyBoardEditToCanvas(doc, {
+    type: "create-group",
+    group: { id: "g1", name: "Group 1", nodeIds: ["n1", "n2"], x: -20, y: -20, width: 540, height: 140 },
+  });
+  doc = applyBoardEditToCanvas(doc, { type: "rename-group", id: "g1", name: "Cluster" });
+  doc = applyBoardEditToCanvas(doc, { type: "recolor-group", id: "g1", color: "blue" });
+  doc = applyBoardEditToCanvas(doc, { type: "resize-group", id: "g1", x: -30, y: -30, width: 600, height: 180 });
+  const grp = doc.nodes.find((n) => n.id === "g1");
+  assert.deepEqual(grp, {
+    id: "g1",
+    type: "group",
+    x: -30,
+    y: -30,
+    width: 600,
+    height: 180,
+    label: "Cluster",
+    color: "5",
+  });
+
+  // Batch move selection moves cards + group together while preserving n1's untouched hex color
+  doc = applyBoardEditToCanvas(doc, {
+    type: "move-selection",
+    cards: [
+      { id: "n1", x: 10.4, y: 10.6 },
+      { id: "n2", x: 310.2, y: 10.6 },
+    ],
+    groups: [{ id: "g1", x: -20, y: -20, width: 600, height: 180 }],
+  });
+  assert.equal(doc.nodes[0]!.x, 10);
+  assert.equal(doc.nodes[0]!.color, "#7c3aed");
+
+  // Create text card, update content, resize, recolor
+  doc = applyBoardEditToCanvas(doc, {
+    type: "create-card",
+    card: { id: "t1", kind: "text", x: 600, y: 50, width: 320, height: 96, content: "" },
+  });
+  doc = applyBoardEditToCanvas(doc, {
+    type: "update-card-content",
+    id: "t1",
+    content: "# Idea",
+  });
+  doc = applyBoardEditToCanvas(doc, {
+    type: "resize-card",
+    id: "t1",
+    x: 600,
+    y: 50,
+    width: 380,
+    height: 140,
+  });
+  doc = applyBoardEditToCanvas(doc, {
+    type: "recolor-cards",
+    ids: ["t1", "n2"],
+    color: "amber",
+  });
+  assert.deepEqual(doc.nodes.find((n) => n.id === "t1"), {
+    id: "t1",
+    type: "text",
+    x: 600,
+    y: 50,
+    width: 380,
+    height: 140,
+    text: "# Idea",
+    color: "3",
+  });
+  assert.equal(doc.nodes.find((n) => n.id === "n2")?.color, "3");
+  assert.equal(doc.nodes.find((n) => n.id === "n1")?.color, "#7c3aed");
+
+  // Ungroup removes g1 while keeping cards intact
+  doc = applyBoardEditToCanvas(doc, { type: "ungroup", ids: ["g1"] });
+  assert.equal(doc.nodes.some((n) => n.id === "g1"), false);
+  assert.equal(doc.nodes.length, 3);
+
+  // Delete selection drops card + incident edge atomically
+  doc = applyBoardEditToCanvas(doc, {
+    type: "delete-selection",
+    cardIds: ["n1"],
+  });
+  assert.deepEqual(
+    doc.nodes.map((n) => n.id),
+    ["n2", "t1"],
+  );
+  assert.equal(doc.edges.length, 0);
 });

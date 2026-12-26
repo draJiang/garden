@@ -6,6 +6,7 @@ import type {
   Edge,
   Frame,
   Group,
+  LinkArrow,
   Side,
 } from "@quipu/ui";
 import type {
@@ -27,6 +28,14 @@ const PRESET_COLOR_MAP: Record<string, CardColor> = {
   "6": "rose", // Purple
 };
 
+/** Quipu JSON Canvas 1.0 preset mapping for user-selected colors (default omits color). */
+const CARD_COLOR_TO_CANVAS_PRESET: Record<Exclude<CardColor, "default">, string> = {
+  rose: "1",
+  amber: "3",
+  green: "4",
+  blue: "5",
+};
+
 const DIRECT_CARD_COLORS = new Set<CardColor>([
   "default",
   "blue",
@@ -37,6 +46,12 @@ const DIRECT_CARD_COLORS = new Set<CardColor>([
 
 const VALID_SIDES = new Set<Side>(["top", "right", "bottom", "left"]);
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|svg)(?:[?#].*)?$/i;
+const CARD_MIN_SIZE = 40;
+const CARD_MAX_SIZE = 10_000;
+const GROUP_FRAME_MIN = 40;
+const GROUP_FRAME_MAX = 100_000;
+const LINK_LABEL_LIMIT = 200;
+const GROUP_NAME_LIMIT = 80;
 
 function parseHexRgb(hex: string): [number, number, number] | null {
   const clean = hex.trim().replace(/^#/, "");
@@ -96,6 +111,34 @@ export function mapCanvasColorToCardColor(
   return undefined;
 }
 
+export function mapCardColorToCanvasPreset(
+  color?: CardColor,
+): string | undefined {
+  if (!color || color === "default") return undefined;
+  return CARD_COLOR_TO_CANVAS_PRESET[color];
+}
+
+function applyCanvasColor<T extends { color?: string }>(
+  item: T,
+  color: CardColor,
+): T {
+  const preset = mapCardColorToCanvasPreset(color);
+  if (!preset) {
+    if (item.color === undefined) return item;
+    const next = { ...item };
+    delete next.color;
+    return next;
+  }
+  if (item.color === preset) return item;
+  return { ...item, color: preset };
+}
+
+function cleanSingleLine(value: string, limit: number): string {
+  return Array.from(value.replace(/[\u0000-\u001F\u007F]/g, "").trim())
+    .slice(0, limit)
+    .join("");
+}
+
 function isValidSide(value: unknown): value is Side {
   return typeof value === "string" && VALID_SIDES.has(value as Side);
 }
@@ -127,6 +170,23 @@ function mapEdgeArrow(
   if (hasFrom) return "source";
   if (hasTo) return "target";
   return "none";
+}
+
+function applyCanvasArrow(edge: JsonCanvasEdge, arrow: LinkArrow): JsonCanvasEdge {
+  const next: JsonCanvasEdge = { ...edge };
+  if (arrow === "source" || arrow === "both") {
+    next.fromEnd = "arrow";
+  } else {
+    delete next.fromEnd;
+  }
+  if (arrow === "source" || arrow === "none") {
+    next.toEnd = "none";
+  } else if (arrow === "both") {
+    next.toEnd = "arrow";
+  } else {
+    delete next.toEnd;
+  }
+  return next;
 }
 
 function isDisplayableImageFile(file: string): boolean {
@@ -335,23 +395,46 @@ function roundCanvasCoord(value: number): number {
 }
 
 function edgeToJsonCanvasEdge(edge: Edge): JsonCanvasEdge {
-  const next: JsonCanvasEdge = {
+  let next: JsonCanvasEdge = {
     id: edge.id,
     fromNode: edge.source,
     fromSide: edge.sourceSide,
     toNode: edge.target,
     toSide: edge.targetSide,
   };
-  if (edge.arrow === "source" || edge.arrow === "both") {
-    next.fromEnd = "arrow";
-  }
-  if (edge.arrow === "source" || edge.arrow === "none") {
-    next.toEnd = "none";
-  }
+  next = applyCanvasArrow(next, edge.arrow);
   if (edge.label) {
     next.label = edge.label;
   }
+  const color = mapCardColorToCanvasPreset(edge.color);
+  if (color) {
+    next.color = color;
+  }
   return next;
+}
+
+function removeNodesAndEdges(
+  canvas: JsonCanvasDocument,
+  removeNodeIds: ReadonlySet<string>,
+  removeEdgeIds: ReadonlySet<string>,
+): JsonCanvasDocument {
+  const nodes = removeNodeIds.size
+    ? canvas.nodes.filter((node) => !removeNodeIds.has(node.id))
+    : canvas.nodes;
+  const surviving = new Set(nodes.map((node) => node.id));
+  const edges = canvas.edges.filter(
+    (edge) =>
+      !removeEdgeIds.has(edge.id) &&
+      surviving.has(edge.fromNode) &&
+      surviving.has(edge.toNode),
+  );
+  if (
+    nodes.length === canvas.nodes.length &&
+    edges.length === canvas.edges.length
+  ) {
+    return canvas;
+  }
+  return { ...canvas, nodes, edges };
 }
 
 /**
@@ -363,62 +446,466 @@ export function applyBoardEditToCanvas(
   canvas: JsonCanvasDocument,
   edit: BoardEdit,
 ): JsonCanvasDocument {
-  if (edit.type === "move") {
-    if (!Number.isFinite(edit.x) || !Number.isFinite(edit.y)) return canvas;
-    const index = canvas.nodes.findIndex((node) => node.id === edit.id);
-    if (index === -1) return canvas;
-    const target = canvas.nodes[index];
-    const nextX = roundCanvasCoord(edit.x);
-    const nextY = roundCanvasCoord(edit.y);
-    if (target.x === nextX && target.y === nextY) return canvas;
-    const nodes = canvas.nodes.slice();
-    nodes[index] = { ...target, x: nextX, y: nextY };
-    return { ...canvas, nodes };
-  }
-
-  if (edit.type === "clone") {
-    if (
-      !edit.newId ||
-      !Number.isFinite(edit.x) ||
-      !Number.isFinite(edit.y) ||
-      canvas.nodes.some((node) => node.id === edit.newId) ||
-      canvas.edges.some((edge) => edge.id === edit.newId)
-    ) {
-      return canvas;
+  switch (edit.type) {
+    case "move": {
+      if (!Number.isFinite(edit.x) || !Number.isFinite(edit.y)) return canvas;
+      const index = canvas.nodes.findIndex((node) => node.id === edit.id);
+      if (index === -1) return canvas;
+      const target = canvas.nodes[index]!;
+      const nextX = roundCanvasCoord(edit.x);
+      const nextY = roundCanvasCoord(edit.y);
+      if (target.x === nextX && target.y === nextY) return canvas;
+      const nodes = canvas.nodes.slice();
+      nodes[index] = { ...target, x: nextX, y: nextY };
+      return { ...canvas, nodes };
     }
-    const source = canvas.nodes.find((node) => node.id === edit.id);
-    if (!source) return canvas;
-    const cloned: JsonCanvasNode = {
-      ...source,
-      id: edit.newId,
-      x: roundCanvasCoord(edit.x),
-      y: roundCanvasCoord(edit.y),
-    };
-    return { ...canvas, nodes: [...canvas.nodes, cloned] };
-  }
 
-  const { edge } = edit;
-  if (
-    !edge.id ||
-    edge.source === edge.target ||
-    !canvas.nodes.some((node) => node.id === edge.source) ||
-    !canvas.nodes.some((node) => node.id === edge.target) ||
-    canvas.edges.some(
-      (existing) =>
-        existing.id === edge.id ||
-        (existing.fromNode === edge.source &&
-          existing.toNode === edge.target &&
-          existing.fromSide === edge.sourceSide &&
-          existing.toSide === edge.targetSide),
-    )
-  ) {
-    return canvas;
-  }
+    case "clone": {
+      if (
+        !edit.newId ||
+        !Number.isFinite(edit.x) ||
+        !Number.isFinite(edit.y) ||
+        canvas.nodes.some((node) => node.id === edit.newId) ||
+        canvas.edges.some((edge) => edge.id === edit.newId)
+      ) {
+        return canvas;
+      }
+      const source = canvas.nodes.find((node) => node.id === edit.id);
+      if (!source) return canvas;
+      const cloned: JsonCanvasNode = {
+        ...source,
+        id: edit.newId,
+        x: roundCanvasCoord(edit.x),
+        y: roundCanvasCoord(edit.y),
+      };
+      return { ...canvas, nodes: [...canvas.nodes, cloned] };
+    }
 
-  return {
-    ...canvas,
-    edges: [...canvas.edges, edgeToJsonCanvasEdge(edge)],
-  };
+    case "connect": {
+      const { edge } = edit;
+      if (
+        !edge.id ||
+        edge.source === edge.target ||
+        !canvas.nodes.some((node) => node.id === edge.source) ||
+        !canvas.nodes.some((node) => node.id === edge.target) ||
+        canvas.edges.some(
+          (existing) =>
+            existing.id === edge.id ||
+            (existing.fromNode === edge.source &&
+              existing.toNode === edge.target &&
+              existing.fromSide === edge.sourceSide &&
+              existing.toSide === edge.targetSide),
+        )
+      ) {
+        return canvas;
+      }
+      return {
+        ...canvas,
+        edges: [...canvas.edges, edgeToJsonCanvasEdge(edge)],
+      };
+    }
+
+    case "move-selection": {
+      const cardUpdates = new Map<string, { x: number; y: number }>();
+      for (const item of edit.cards) {
+        if (!Number.isFinite(item.x) || !Number.isFinite(item.y)) continue;
+        cardUpdates.set(item.id, {
+          x: roundCanvasCoord(item.x),
+          y: roundCanvasCoord(item.y),
+        });
+      }
+      const groupUpdates = new Map<
+        string,
+        { x: number; y: number; width: number; height: number }
+      >();
+      for (const item of edit.groups ?? []) {
+        if (
+          !Number.isFinite(item.x) ||
+          !Number.isFinite(item.y) ||
+          !Number.isFinite(item.width) ||
+          !Number.isFinite(item.height) ||
+          item.width < GROUP_FRAME_MIN ||
+          item.height < GROUP_FRAME_MIN
+        ) {
+          continue;
+        }
+        groupUpdates.set(item.id, {
+          x: roundCanvasCoord(item.x),
+          y: roundCanvasCoord(item.y),
+          width: roundCanvasCoord(Math.min(GROUP_FRAME_MAX, item.width)),
+          height: roundCanvasCoord(Math.min(GROUP_FRAME_MAX, item.height)),
+        });
+      }
+      let changed = false;
+      const nodes = canvas.nodes.map((node) => {
+        if (node.type === "group") {
+          const frame = groupUpdates.get(node.id);
+          if (
+            !frame ||
+            (node.x === frame.x &&
+              node.y === frame.y &&
+              node.width === frame.width &&
+              node.height === frame.height)
+          ) {
+            return node;
+          }
+          changed = true;
+          return { ...node, ...frame };
+        }
+        const pos = cardUpdates.get(node.id);
+        if (!pos || (node.x === pos.x && node.y === pos.y)) return node;
+        changed = true;
+        return { ...node, x: pos.x, y: pos.y };
+      });
+      return changed ? { ...canvas, nodes } : canvas;
+    }
+
+    case "clone-cards": {
+      if (!edit.items.length) return canvas;
+      const used = new Set<string>([
+        ...canvas.nodes.map((n) => n.id),
+        ...canvas.edges.map((e) => e.id),
+      ]);
+      const additions: JsonCanvasNode[] = [];
+      for (const item of edit.items) {
+        if (
+          !item.newId ||
+          used.has(item.newId) ||
+          !Number.isFinite(item.x) ||
+          !Number.isFinite(item.y)
+        ) {
+          continue;
+        }
+        const source = canvas.nodes.find((n) => n.id === item.id);
+        if (!source) continue;
+        used.add(item.newId);
+        additions.push({
+          ...source,
+          id: item.newId,
+          x: roundCanvasCoord(item.x),
+          y: roundCanvasCoord(item.y),
+        });
+      }
+      return additions.length
+        ? { ...canvas, nodes: [...canvas.nodes, ...additions] }
+        : canvas;
+    }
+
+    case "resize-card": {
+      if (
+        !Number.isFinite(edit.x) ||
+        !Number.isFinite(edit.y) ||
+        !Number.isFinite(edit.width) ||
+        !Number.isFinite(edit.height)
+      ) {
+        return canvas;
+      }
+      const index = canvas.nodes.findIndex(
+        (node) => node.id === edit.id && node.type !== "group",
+      );
+      if (index === -1) return canvas;
+      const target = canvas.nodes[index]!;
+      const nextX = roundCanvasCoord(edit.x);
+      const nextY = roundCanvasCoord(edit.y);
+      const nextW = roundCanvasCoord(
+        Math.min(CARD_MAX_SIZE, Math.max(CARD_MIN_SIZE, edit.width)),
+      );
+      const nextH = roundCanvasCoord(
+        Math.min(CARD_MAX_SIZE, Math.max(CARD_MIN_SIZE, edit.height)),
+      );
+      if (
+        target.x === nextX &&
+        target.y === nextY &&
+        target.width === nextW &&
+        target.height === nextH
+      ) {
+        return canvas;
+      }
+      const nodes = canvas.nodes.slice();
+      nodes[index] = {
+        ...target,
+        x: nextX,
+        y: nextY,
+        width: nextW,
+        height: nextH,
+      };
+      return { ...canvas, nodes };
+    }
+
+    case "recolor-cards": {
+      const targetIds = new Set(edit.ids);
+      if (!targetIds.size) return canvas;
+      let changed = false;
+      const nodes = canvas.nodes.map((node) => {
+        if (node.type === "group" || !targetIds.has(node.id)) return node;
+        const nextNode = applyCanvasColor(node, edit.color);
+        if (nextNode !== node) changed = true;
+        return nextNode;
+      });
+      return changed ? { ...canvas, nodes } : canvas;
+    }
+
+    case "delete-cards":
+      return removeNodesAndEdges(canvas, new Set(edit.ids), new Set());
+
+    case "create-card": {
+      const { card } = edit;
+      if (
+        !card.id ||
+        canvas.nodes.some((node) => node.id === card.id) ||
+        canvas.edges.some((edge) => edge.id === card.id) ||
+        !Number.isFinite(card.x) ||
+        !Number.isFinite(card.y) ||
+        !Number.isFinite(card.width) ||
+        !Number.isFinite(card.height) ||
+        card.width < CARD_MIN_SIZE ||
+        card.height < CARD_MIN_SIZE
+      ) {
+        return canvas;
+      }
+      const color = mapCardColorToCanvasPreset(card.color);
+      const created: JsonCanvasNode = {
+        id: card.id,
+        type: "text",
+        x: roundCanvasCoord(card.x),
+        y: roundCanvasCoord(card.y),
+        width: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.width)),
+        height: roundCanvasCoord(Math.min(CARD_MAX_SIZE, card.height)),
+        text: card.content ?? "",
+        ...(color ? { color } : {}),
+      };
+      return { ...canvas, nodes: [...canvas.nodes, created] };
+    }
+
+    case "update-card-content": {
+      const index = canvas.nodes.findIndex(
+        (node) => node.id === edit.id && node.type === "text",
+      );
+      if (index === -1) return canvas;
+      const target = canvas.nodes[index]!;
+      const nextHeight =
+        edit.height !== undefined && Number.isFinite(edit.height)
+          ? roundCanvasCoord(
+              Math.min(CARD_MAX_SIZE, Math.max(CARD_MIN_SIZE, edit.height)),
+            )
+          : target.height;
+      if ((target.text ?? "") === edit.content && target.height === nextHeight) {
+        return canvas;
+      }
+      const nodes = canvas.nodes.slice();
+      nodes[index] = { ...target, text: edit.content, height: nextHeight };
+      return { ...canvas, nodes };
+    }
+
+    case "update-edge": {
+      const index = canvas.edges.findIndex((edge) => edge.id === edit.id);
+      if (index === -1) return canvas;
+      const current = canvas.edges[index]!;
+      let next: JsonCanvasEdge = current;
+      let changed = false;
+
+      if (edit.patch.label !== undefined) {
+        const cleaned = cleanSingleLine(edit.patch.label, LINK_LABEL_LIMIT);
+        const prevLabel = typeof current.label === "string" ? current.label : "";
+        if (cleaned !== prevLabel) {
+          changed = true;
+          if (cleaned) {
+            next = { ...next, label: cleaned };
+          } else {
+            const copy = { ...next };
+            delete copy.label;
+            next = copy;
+          }
+        }
+      }
+
+      if (edit.patch.color !== undefined) {
+        const colored = applyCanvasColor(next, edit.patch.color);
+        if (colored !== next) {
+          changed = true;
+          next = colored;
+        }
+      }
+
+      if (edit.patch.arrow !== undefined) {
+        const prevArrow = mapEdgeArrow(next.fromEnd, next.toEnd);
+        if (prevArrow !== edit.patch.arrow) {
+          changed = true;
+          next = applyCanvasArrow(next, edit.patch.arrow);
+        }
+      }
+
+      if (!changed) return canvas;
+      const edges = canvas.edges.slice();
+      edges[index] = next;
+      return { ...canvas, edges };
+    }
+
+    case "reconnect-edge": {
+      const index = canvas.edges.findIndex((edge) => edge.id === edit.id);
+      if (
+        index === -1 ||
+        edit.source === edit.target ||
+        !canvas.nodes.some((node) => node.id === edit.source) ||
+        !canvas.nodes.some((node) => node.id === edit.target)
+      ) {
+        return canvas;
+      }
+      const current = canvas.edges[index]!;
+      if (
+        current.fromNode === edit.source &&
+        current.fromSide === edit.sourceSide &&
+        current.toNode === edit.target &&
+        current.toSide === edit.targetSide
+      ) {
+        return canvas;
+      }
+      const duplicate = canvas.edges.some(
+        (existing) =>
+          existing.id !== edit.id &&
+          existing.fromNode === edit.source &&
+          existing.toNode === edit.target &&
+          existing.fromSide === edit.sourceSide &&
+          existing.toSide === edit.targetSide,
+      );
+      if (duplicate) return canvas;
+      const edges = canvas.edges.slice();
+      edges[index] = {
+        ...current,
+        fromNode: edit.source,
+        fromSide: edit.sourceSide,
+        toNode: edit.target,
+        toSide: edit.targetSide,
+      };
+      return { ...canvas, edges };
+    }
+
+    case "delete-edges":
+      return removeNodesAndEdges(canvas, new Set(), new Set(edit.ids));
+
+    case "create-group": {
+      const { group } = edit;
+      if (
+        !group.id ||
+        canvas.nodes.some((node) => node.id === group.id) ||
+        canvas.edges.some((edge) => edge.id === group.id) ||
+        !Number.isFinite(group.x) ||
+        !Number.isFinite(group.y) ||
+        !Number.isFinite(group.width) ||
+        !Number.isFinite(group.height) ||
+        group.width < GROUP_FRAME_MIN ||
+        group.height < GROUP_FRAME_MIN
+      ) {
+        return canvas;
+      }
+      const color = mapCardColorToCanvasPreset(group.color);
+      const label = cleanSingleLine(group.name, GROUP_NAME_LIMIT) || "Group";
+      const created: JsonCanvasNode = {
+        id: group.id,
+        type: "group",
+        x: roundCanvasCoord(group.x),
+        y: roundCanvasCoord(group.y),
+        width: roundCanvasCoord(Math.min(GROUP_FRAME_MAX, group.width)),
+        height: roundCanvasCoord(Math.min(GROUP_FRAME_MAX, group.height)),
+        label,
+        ...(color ? { color } : {}),
+      };
+      return { ...canvas, nodes: [...canvas.nodes, created] };
+    }
+
+    case "resize-group": {
+      if (
+        !Number.isFinite(edit.x) ||
+        !Number.isFinite(edit.y) ||
+        !Number.isFinite(edit.width) ||
+        !Number.isFinite(edit.height) ||
+        edit.width < GROUP_FRAME_MIN ||
+        edit.height < GROUP_FRAME_MIN
+      ) {
+        return canvas;
+      }
+      const index = canvas.nodes.findIndex(
+        (node) => node.id === edit.id && node.type === "group",
+      );
+      if (index === -1) return canvas;
+      const target = canvas.nodes[index]!;
+      const nextX = roundCanvasCoord(edit.x);
+      const nextY = roundCanvasCoord(edit.y);
+      const nextW = roundCanvasCoord(Math.min(GROUP_FRAME_MAX, edit.width));
+      const nextH = roundCanvasCoord(Math.min(GROUP_FRAME_MAX, edit.height));
+      if (
+        target.x === nextX &&
+        target.y === nextY &&
+        target.width === nextW &&
+        target.height === nextH
+      ) {
+        return canvas;
+      }
+      const nodes = canvas.nodes.slice();
+      nodes[index] = {
+        ...target,
+        x: nextX,
+        y: nextY,
+        width: nextW,
+        height: nextH,
+      };
+      return { ...canvas, nodes };
+    }
+
+    case "rename-group": {
+      const cleaned = cleanSingleLine(edit.name, GROUP_NAME_LIMIT);
+      if (!cleaned) return canvas;
+      const index = canvas.nodes.findIndex(
+        (node) => node.id === edit.id && node.type === "group",
+      );
+      if (index === -1) return canvas;
+      const target = canvas.nodes[index]!;
+      if (target.label === cleaned) return canvas;
+      const nodes = canvas.nodes.slice();
+      nodes[index] = { ...target, label: cleaned };
+      return { ...canvas, nodes };
+    }
+
+    case "recolor-group": {
+      const index = canvas.nodes.findIndex(
+        (node) => node.id === edit.id && node.type === "group",
+      );
+      if (index === -1) return canvas;
+      const target = canvas.nodes[index]!;
+      const nextNode = applyCanvasColor(target, edit.color);
+      if (nextNode === target) return canvas;
+      const nodes = canvas.nodes.slice();
+      nodes[index] = nextNode;
+      return { ...canvas, nodes };
+    }
+
+    case "ungroup": {
+      const groupIds = new Set(edit.ids);
+      const removeIds = new Set(
+        canvas.nodes
+          .filter((node) => node.type === "group" && groupIds.has(node.id))
+          .map((node) => node.id),
+      );
+      return removeNodesAndEdges(canvas, removeIds, new Set());
+    }
+
+    case "delete-selection": {
+      const removeNodeIds = new Set<string>(edit.cardIds ?? []);
+      if (edit.groupIds?.length) {
+        const gSet = new Set(edit.groupIds);
+        for (const node of canvas.nodes) {
+          if (node.type === "group" && gSet.has(node.id)) {
+            removeNodeIds.add(node.id);
+          }
+        }
+      }
+      return removeNodesAndEdges(
+        canvas,
+        removeNodeIds,
+        new Set(edit.edgeIds ?? []),
+      );
+    }
+  }
 }
 
 export function serializeJsonCanvas(canvas: JsonCanvasDocument): string {
