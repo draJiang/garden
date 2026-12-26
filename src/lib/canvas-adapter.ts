@@ -460,7 +460,7 @@ export function canvasToBoardScene(
 
     // Standard JSON Canvas `text` nodes map directly to `@quipu/ui` `kind: "text"`,
     // matching Quipu desktop and newly created T-tool text cards (no title bar;
-    // frameless when default-colored, framed when tinted).
+    // transparent fill with border when default-colored, tinted fill when colored).
     cards.push({
       ...baseFrame,
       kind: "text",
