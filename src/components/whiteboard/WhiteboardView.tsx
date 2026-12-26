@@ -686,6 +686,12 @@ function WhiteboardSession({
         onZoomChange={setZoom}
       />
 
+      {current.scene.cards.length === 0 && current.scene.groups.length === 0 ? (
+        <p className="pointer-events-none absolute inset-0 z-0 flex select-none items-center justify-center text-sm text-muted-foreground/70">
+          Double-click to add a note
+        </p>
+      ) : null}
+
       {/* Bottom-right creation tool & camera zoom controls */}
       <div
         role="toolbar"
