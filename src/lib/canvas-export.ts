@@ -1,7 +1,10 @@
 import { serializeJsonCanvas } from "./canvas-adapter.ts";
 import {
+  inferKindFromRawRef,
   reconstructMentionMarkdown,
   resolveFilePathToMentionTarget,
+  resolveMentionTarget,
+  stripMarkdownExt,
 } from "./mentions.ts";
 import type {
   JsonCanvasDocument,
@@ -11,7 +14,7 @@ import type {
 import { createZipArchive, type CreateZipOptions } from "./zip.ts";
 
 export interface ExportedBundleFile {
-  /** Vault-root-relative POSIX path, e.g. "notes/spatial-anchoring.md". */
+  /** Archive-relative POSIX path, e.g. "reading-flow/notes/spatial-anchoring.md". */
   path: string;
   /** UTF-8 Markdown file payload. */
   content: string;
@@ -21,9 +24,13 @@ export interface CanvasExportPlan {
   kind: "canvas" | "zip";
   /** Final browser download filename (".zip" when bundling referenced files, else ".canvas"). */
   downloadFilename: string;
-  /** Normalized ".canvas" filename placed at archive root or downloaded directly. */
+  /** Normalized ".canvas" filename, e.g. "reading-flow.canvas". */
   canvasFilename: string;
-  /** JSON Canvas document with resolved file node paths aligned to bundle paths. */
+  /** Archive entry path for the .canvas file, e.g. "reading-flow/reading-flow.canvas". */
+  canvasEntryPath: string;
+  /** Single top-level namespace folder inside the ZIP bundle (undefined for standalone .canvas). */
+  bundleFolder?: string;
+  /** JSON Canvas document with resolved file node paths prefixed with `bundleFolder/`. */
   canvas: JsonCanvasDocument;
   /** Deduplicated referenced Markdown files in deterministic path order. */
   files: ExportedBundleFile[];
@@ -55,10 +62,60 @@ function normalizeExportCanvasFilename(rawFilename: string): {
   return { canvasFilename, baseName };
 }
 
+function rewriteBundledWikilinks(
+  markdown: string,
+  bundleFolder: string,
+  bundledRelPaths: ReadonlySet<string>,
+  mentions?: MentionCatalog,
+): string {
+  if (!markdown || !mentions || bundledRelPaths.size === 0) return markdown;
+  const segments = markdown.split(
+    /(^(?:```|~~~)[^\n]*\n[\s\S]*?^(?:```|~~~)\s*$|`[^`\n]+`)/gm,
+  );
+  return segments
+    .map((segment, index) => {
+      if (index % 2 === 1) return segment;
+      return segment.replace(
+        /(!?)\[\[([^\]\n]+)\]\]/g,
+        (full, bang: string, inner: string) => {
+          const pipeMatch = /^([\s\S]*?)(\\?\|)([\s\S]*)$/.exec(inner);
+          const targetPart = (pipeMatch ? pipeMatch[1] : inner) ?? "";
+          const pipeToken = pipeMatch ? pipeMatch[2] : "";
+          const aliasPart = pipeMatch ? pipeMatch[3] : "";
+
+          const hashIdx = targetPart.indexOf("#");
+          const rawTarget = (
+            hashIdx === -1 ? targetPart : targetPart.slice(0, hashIdx)
+          ).trim();
+          const subpath = hashIdx === -1 ? "" : targetPart.slice(hashIdx);
+          if (!rawTarget) return full;
+
+          const resolved = resolveMentionTarget(
+            rawTarget,
+            mentions,
+            inferKindFromRawRef(rawTarget),
+          );
+          if (!resolved || !bundledRelPaths.has(resolved.relPath)) {
+            return full;
+          }
+
+          const nextTarget = `${bundleFolder}/${stripMarkdownExt(resolved.relPath)}${subpath}`;
+          if (pipeMatch) {
+            return `${bang}[[${nextTarget}${pipeToken}${aliasPart}]]`;
+          }
+          return `${bang}[[${nextTarget}]]`;
+        },
+      );
+    })
+    .join("");
+}
+
 /**
  * Inspects the live JSON Canvas document and plans either:
- * - a Vault-root `.zip` bundle (`<name>.canvas` + referenced `.md` files) when
- *   one or more `type: "file"` nodes resolve to known content files, or
+ * - a namespaced `.zip` folder bundle (`<name>/<name>.canvas` + `<name>/<relPath>`)
+ *   with `.canvas` `file` paths and intra-bundle wikilinks prefixed by `<name>/`
+ *   so dragging the extracted folder into an existing Obsidian vault root never
+ *   collides with existing `notes/` or `books/` folders, or
  * - a standalone `.canvas` download when no resolvable file nodes are present.
  */
 export function planCanvasExport(
@@ -68,7 +125,7 @@ export function planCanvasExport(
   fileOverrides?: Readonly<Record<string, string>>,
 ): CanvasExportPlan {
   const { canvasFilename, baseName } = normalizeExportCanvasFilename(filename);
-  const bundledFiles = new Map<string, string>();
+  const bundledByRelPath = new Map<string, string>();
   let nodesChanged = false;
 
   const alignedNodes: JsonCanvasNode[] = canvas.nodes.map((node) => {
@@ -85,32 +142,46 @@ export function planCanvasExport(
       return node;
     }
 
-    if (!bundledFiles.has(resolved.relPath)) {
+    if (!bundledByRelPath.has(resolved.relPath)) {
       const markdown =
         fileOverrides?.[resolved.relPath] ??
         resolved.rawMarkdown ??
         reconstructMentionMarkdown(resolved);
-      bundledFiles.set(resolved.relPath, markdown);
+      bundledByRelPath.set(resolved.relPath, markdown);
     }
 
-    if (node.file === resolved.relPath) {
+    const prefixedPath = `${baseName}/${resolved.relPath}`;
+    if (node.file === prefixedPath) {
       return node;
     }
 
     nodesChanged = true;
-    return { ...node, file: resolved.relPath };
+    return { ...node, file: prefixedPath };
   });
 
-  const alignedCanvas = nodesChanged ? { ...canvas, nodes: alignedNodes } : canvas;
-  const files: ExportedBundleFile[] = Array.from(bundledFiles.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, content]) => ({ path, content }));
+  if (bundledByRelPath.size > 0) {
+    const bundledRelPaths = new Set(bundledByRelPath.keys());
+    const alignedCanvas = nodesChanged
+      ? { ...canvas, nodes: alignedNodes }
+      : canvas;
+    const files: ExportedBundleFile[] = Array.from(bundledByRelPath.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([relPath, rawContent]) => ({
+        path: `${baseName}/${relPath}`,
+        content: rewriteBundledWikilinks(
+          rawContent,
+          baseName,
+          bundledRelPaths,
+          mentions,
+        ),
+      }));
 
-  if (files.length > 0) {
     return {
       kind: "zip",
       downloadFilename: `${baseName}.zip`,
       canvasFilename,
+      canvasEntryPath: `${baseName}/${canvasFilename}`,
+      bundleFolder: baseName,
       canvas: alignedCanvas,
       files,
     };
@@ -120,7 +191,8 @@ export function planCanvasExport(
     kind: "canvas",
     downloadFilename: canvasFilename,
     canvasFilename,
-    canvas: alignedCanvas,
+    canvasEntryPath: canvasFilename,
+    canvas,
     files: [],
   };
 }
@@ -137,7 +209,7 @@ export function buildCanvasExportPayload(
   if (plan.kind === "zip") {
     const bytes = createZipArchive(
       [
-        { path: plan.canvasFilename, content: canvasJson },
+        { path: plan.canvasEntryPath, content: canvasJson },
         ...plan.files.map((file) => ({ path: file.path, content: file.content })),
       ],
       options,

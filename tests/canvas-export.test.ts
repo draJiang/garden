@@ -63,7 +63,7 @@ function inspectZipWithPython(zipBytes: Uint8Array): {
   }
 }
 
-test("bundles reading-flow.canvas and its referenced Markdown files into a valid Vault-root ZIP", () => {
+test("bundles reading-flow.canvas and its referenced Markdown files under a single reading-flow/ folder", () => {
   const post = getPostBySlug("spatial-reading-notes");
   assert.ok(post);
   assert.ok(post.whiteboard);
@@ -77,11 +77,13 @@ test("bundles reading-flow.canvas and its referenced Markdown files into a valid
   assert.equal(plan.kind, "zip");
   assert.equal(plan.downloadFilename, "reading-flow.zip");
   assert.equal(plan.canvasFilename, "reading-flow.canvas");
+  assert.equal(plan.canvasEntryPath, "reading-flow/reading-flow.canvas");
+  assert.equal(plan.bundleFolder, "reading-flow");
   assert.deepEqual(
     plan.files.map((f) => f.path),
     [
-      "books/How to Take Smart Notes/highlights/slip-box-dialogue.md",
-      "notes/spatial-anchoring.md",
+      "reading-flow/books/How to Take Smart Notes/highlights/slip-box-dialogue.md",
+      "reading-flow/notes/spatial-anchoring.md",
     ],
   );
   assert.equal(
@@ -114,27 +116,34 @@ test("bundles reading-flow.canvas and its referenced Markdown files into a valid
   const inspected = inspectZipWithPython(payload.bytes);
   assert.equal(inspected.badFile, null);
   assert.deepEqual(Object.keys(inspected.entries).sort(), [
-    "books/How to Take Smart Notes/highlights/slip-box-dialogue.md",
-    "notes/spatial-anchoring.md",
-    "reading-flow.canvas",
+    "reading-flow/books/How to Take Smart Notes/highlights/slip-box-dialogue.md",
+    "reading-flow/notes/spatial-anchoring.md",
+    "reading-flow/reading-flow.canvas",
   ]);
   assert.equal(
-    inspected.entries["notes/spatial-anchoring.md"]?.text,
+    inspected.entries["reading-flow/notes/spatial-anchoring.md"]?.text,
     expectedNote,
   );
   assert.equal(
     inspected.entries[
-      "books/How to Take Smart Notes/highlights/slip-box-dialogue.md"
+      "reading-flow/books/How to Take Smart Notes/highlights/slip-box-dialogue.md"
     ]?.text,
     expectedHighlight,
   );
 
   const unpackedCanvas = JSON.parse(
-    inspected.entries["reading-flow.canvas"]!.text,
+    inspected.entries["reading-flow/reading-flow.canvas"]!.text,
   ) as JsonCanvasDocument;
   const noteNode = unpackedCanvas.nodes.find((n) => n.id === "rf-note-anchoring");
   assert.equal(noteNode?.type, "file");
-  assert.equal(noteNode?.file, "notes/spatial-anchoring.md");
+  assert.equal(noteNode?.file, "reading-flow/notes/spatial-anchoring.md");
+
+  const hlNode = unpackedCanvas.nodes.find((n) => n.id === "rf-hl-slipbox");
+  assert.equal(hlNode?.type, "file");
+  assert.equal(
+    hlNode?.file,
+    "reading-flow/books/How to Take Smart Notes/highlights/slip-box-dialogue.md",
+  );
 });
 
 test("exports standalone .canvas when no resolvable file nodes exist (preserving unresolved stubs)", () => {
@@ -156,6 +165,8 @@ test("exports standalone .canvas when no resolvable file nodes exist (preserving
   );
   assert.equal(plan.kind, "canvas");
   assert.equal(plan.downloadFilename, "garden-architecture.canvas");
+  assert.equal(plan.canvasEntryPath, "garden-architecture.canvas");
+  assert.equal(plan.bundleFolder, undefined);
   assert.deepEqual(plan.files, []);
   assert.equal(
     formatCanvasExportLabel(plan, false),
@@ -173,7 +184,7 @@ test("exports standalone .canvas when no resolvable file nodes exist (preserving
   assert.equal(globNode?.file, "content/posts/*.md");
 });
 
-test("tracks inserted mentions, deleted cards, cloned duplicates, and aligns non-canonical file paths", () => {
+test("tracks inserted mentions, deleted cards, cloned duplicates, path alignment, and intra-bundle wikilinks", () => {
   const post = getPostBySlug("spatial-reading-notes");
   assert.ok(post?.whiteboard);
 
@@ -184,7 +195,7 @@ test("tracks inserted mentions, deleted cards, cloned duplicates, and aligns non
   );
   assert.ok(patternTarget);
 
-  // 1. Insert a new Mention card
+  // 1. Insert a new Mention card (pattern-language.md references [[notes/spatial-anchoring|Spatial Anchoring]])
   const existingIds = new Set(post.whiteboard.canvas.nodes.map((n) => n.id));
   const newCard = mentionTargetToCard(
     patternTarget,
@@ -241,18 +252,36 @@ test("tracks inserted mentions, deleted cards, cloned duplicates, and aligns non
   assert.deepEqual(
     plan.files.map((f) => f.path),
     [
-      "books/The Timeless Way of Building/highlights/pattern-language.md",
-      "notes/canvas-layout-heuristics.md",
-      "notes/spatial-anchoring.md",
+      "reading-flow/books/The Timeless Way of Building/highlights/pattern-language.md",
+      "reading-flow/notes/canvas-layout-heuristics.md",
+      "reading-flow/notes/spatial-anchoring.md",
     ],
   );
 
   const alignedShorthand = plan.canvas.nodes.find(
     (n) => n.id === "shorthand-note",
   );
-  assert.equal(alignedShorthand?.file, "notes/canvas-layout-heuristics.md");
+  assert.equal(
+    alignedShorthand?.file,
+    "reading-flow/notes/canvas-layout-heuristics.md",
+  );
   assert.equal(alignedShorthand?.subpath, "#Rules");
   assert.equal(alignedShorthand?.customProp, "kept");
+
+  // Intra-bundle wikilink to spatial-anchoring is prefixed with reading-flow/,
+  // while external frontmatter book link (not in bundle) stays untouched.
+  const exportedPattern = plan.files.find((f) =>
+    f.path.endsWith("pattern-language.md"),
+  );
+  assert.ok(exportedPattern);
+  assert.match(
+    exportedPattern.content,
+    /\[\[reading-flow\/notes\/spatial-anchoring\|Spatial Anchoring\]\]/,
+  );
+  assert.match(
+    exportedPattern.content,
+    /book: "\[\[books\/The Timeless Way of Building\/The Timeless Way of Building\|The Timeless Way of Building\]\]"/,
+  );
 });
 
 test("serializes inline edits to file-backed notes, restores wikilinks, and preserves frontmatter & height", () => {
@@ -312,7 +341,7 @@ test("serializes inline edits to file-backed notes, restores wikilinks, and pres
     '---\ntitle: "Spatial Anchoring: Revised"\ncolor: blue\n---\n\nSecond revision body\n',
   );
 
-  // Export bundle contains the edited Markdown rather than the original build-time file
+  // Export bundle contains the edited Markdown under reading-flow/notes/...
   const grownCanvas = applyBoardEditToCanvas(post.whiteboard.canvas, {
     type: "update-card-content",
     id: "rf-note-anchoring",
@@ -327,7 +356,7 @@ test("serializes inline edits to file-backed notes, restores wikilinks, and pres
     [baseNote.relPath]: rawAfterEdit2,
   });
   const exportedNote = plan.files.find(
-    (f) => f.path === "notes/spatial-anchoring.md",
+    (f) => f.path === "reading-flow/notes/spatial-anchoring.md",
   );
   assert.equal(exportedNote?.content, rawAfterEdit2);
 
@@ -394,8 +423,8 @@ test("ZIP writer produces valid UTF-8 filenames, CRC-32 checksums, and rejects p
 
   const archive = createZipArchive(
     [
-      { path: "空间画布.canvas", content: '{"nodes":[],"edges":[]}\n' },
-      { path: "notes/空间锚点.md", content: "# 空间锚点\n\n正文内容。\n" },
+      { path: "空间画布/空间画布.canvas", content: '{"nodes":[],"edges":[]}\n' },
+      { path: "空间画布/notes/空间锚点.md", content: "# 空间锚点\n\n正文内容。\n" },
     ],
     { mtime: new Date("2026-12-26T08:00:00Z") },
   );
@@ -403,11 +432,11 @@ test("ZIP writer produces valid UTF-8 filenames, CRC-32 checksums, and rejects p
   const inspected = inspectZipWithPython(archive);
   assert.equal(inspected.badFile, null);
   assert.equal(
-    inspected.entries["notes/空间锚点.md"]?.text,
+    inspected.entries["空间画布/notes/空间锚点.md"]?.text,
     "# 空间锚点\n\n正文内容。\n",
   );
   assert.equal(
-    (inspected.entries["notes/空间锚点.md"]!.flagBits & 0x0800) !== 0,
+    (inspected.entries["空间画布/notes/空间锚点.md"]!.flagBits & 0x0800) !== 0,
     true,
   );
 });

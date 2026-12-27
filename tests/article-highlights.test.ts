@@ -470,17 +470,18 @@ test("bridges article highlights into MentionTargets, reconciles stub cards, and
   assert.equal(updatedScene.cards[0]?.content, "Added thought on spatial layout.");
 
   const plan = planCanvasExport("reading-flow.canvas", canvas, updatedMerged);
+  const bundledPath = `reading-flow/${relPath}`;
   assert.equal(plan.kind, "zip");
   assert.deepEqual(
     plan.files.map((f) => f.path),
-    [relPath],
+    [bundledPath],
   );
   const payload = buildCanvasExportPayload(plan, {
     mtime: new Date("2026-11-08T10:30:00Z"),
   });
   const entries = inspectZipWithPython(payload.bytes);
-  assert.ok(entries["reading-flow.canvas"]);
-  assert.match(entries[relPath] ?? "", /color: blue/);
-  assert.match(entries[relPath] ?? "", /> 线性笔记擅长记录过程/);
-  assert.match(entries[relPath] ?? "", /Added thought on spatial layout\./);
+  assert.ok(entries["reading-flow/reading-flow.canvas"]);
+  assert.match(entries[bundledPath] ?? "", /color: blue/);
+  assert.match(entries[bundledPath] ?? "", /> 线性笔记擅长记录过程/);
+  assert.match(entries[bundledPath] ?? "", /Added thought on spatial layout\./);
 });
