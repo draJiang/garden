@@ -632,20 +632,35 @@ export interface SimpleRect {
   height: number;
 }
 
+function estimateWrappedLineCount(text: string, unitsPerLine: number): number {
+  const lines = text.split(/\r?\n/);
+  let total = 0;
+  for (const line of lines) {
+    let units = 0;
+    for (const ch of line) {
+      const codePoint = ch.codePointAt(0) ?? 0;
+      units += codePoint > 0x2e7f ? 2 : 1;
+    }
+    total += Math.max(1, Math.ceil(units / unitsPerLine));
+  }
+  return Math.max(1, total);
+}
+
 export function estimateMentionCardSize(target: MentionTarget): {
   width: number;
   height: number;
 } {
   const width = 340;
   if (target.kind === "highlight") {
-    const quoteChars = (target.quote ?? "").length;
-    const noteChars = target.content.length;
-    const quoteLines = Math.max(1, Math.ceil(quoteChars / 34));
-    const noteLines = noteChars > 0 ? Math.max(1, Math.ceil(noteChars / 36)) + 1 : 0;
+    const quoteText = target.quote ?? "";
+    const noteText = target.content;
+    const quoteLines = quoteText ? estimateWrappedLineCount(quoteText, 34) : 1;
+    const noteLines =
+      noteText.length > 0 ? estimateWrappedLineCount(noteText, 36) + 1 : 0;
     const estimated = 84 + quoteLines * 24 + noteLines * 22;
     return {
       width,
-      height: Math.max(150, Math.min(360, Math.round(estimated / 10) * 10)),
+      height: Math.max(150, Math.min(420, Math.round(estimated / 10) * 10)),
     };
   }
 

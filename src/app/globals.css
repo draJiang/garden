@@ -360,3 +360,39 @@ html[data-resizing-panes] * {
   color: var(--muted-foreground);
 }
 
+/* Match Readspace highlight card left-bar colors across light/dark themes. */
+.q-frame[data-kind="highlight"][data-color="amber"] .quipu-highlight-quote {
+  --highlight-bar-color: #f59e0b;
+}
+.q-frame[data-kind="highlight"][data-color="amber"][data-theme="dark"] .quipu-highlight-quote {
+  --highlight-bar-color: #fbbf24;
+}
+.q-frame[data-kind="highlight"][data-color="blue"] .quipu-highlight-quote {
+  --highlight-bar-color: #2563eb;
+}
+.q-frame[data-kind="highlight"][data-color="blue"][data-theme="dark"] .quipu-highlight-quote {
+  --highlight-bar-color: #60a5fa;
+}
+.q-frame[data-kind="highlight"][data-color="green"] .quipu-highlight-quote {
+  --highlight-bar-color: #15803d;
+}
+.q-frame[data-kind="highlight"][data-color="green"][data-theme="dark"] .quipu-highlight-quote {
+  --highlight-bar-color: #4ade80;
+}
+.q-frame[data-kind="highlight"][data-color="rose"] .quipu-highlight-quote {
+  --highlight-bar-color: #be123c;
+}
+.q-frame[data-kind="highlight"][data-color="rose"][data-theme="dark"] .quipu-highlight-quote {
+  --highlight-bar-color: #fb7185;
+}
+
+/* Polish QuipuCardEditor surface inside the highlight note popover. */
+.highlight-note-surface .bn-editor {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  padding: 0 !important;
+  min-height: 0;
+}
+.highlight-note-surface .bn-trailing-block {
+  display: none;
+}

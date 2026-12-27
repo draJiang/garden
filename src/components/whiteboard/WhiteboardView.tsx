@@ -27,8 +27,12 @@ import {
   canvasToBoardScene,
   createMentionCardId,
   findCardIdForMention,
+  findCardIdsForMention,
   isCanvasCardMeta,
+  mapCanvasColorToCardColor,
+  mapCardColorToCanvasPreset,
   mentionTargetToCard,
+  reconcileBoardSceneWithMentions,
   serializeJsonCanvas,
 } from "@/lib/canvas-adapter";
 import {
@@ -36,9 +40,11 @@ import {
   formatCanvasExportLabel,
   planCanvasExport,
 } from "@/lib/canvas-export";
+import { isHighlightColor, type HighlightColor } from "@/lib/highlight-color";
 import {
   applyFileOverridesToCatalog,
   computeMentionInsertFrame,
+  estimateMentionCardSize,
   normalizeContentPath,
   resolveFilePathToMentionTarget,
   resolveMentionTarget,
@@ -73,6 +79,13 @@ export interface WhiteboardViewHandle {
    * viewport (initializing an interactive board first if none exists).
    */
   openMention(target: MentionTarget): "focused" | "inserted";
+  /** Update existing card(s) matching `target` in-place (note/quote/height and optional color). */
+  syncHighlightCard(
+    target: MentionTarget,
+    options?: { updateColor?: boolean },
+  ): void;
+  /** Remove any card(s) matching `target` from the board. */
+  removeHighlightCard(target: MentionTarget): void;
   /** Export the current whiteboard as a `.canvas` file or `.zip` bundle. */
   exportCanvas(): void;
 }
@@ -84,6 +97,7 @@ export interface WhiteboardViewProps {
   mentions?: MentionCatalog;
   onWhiteboardActivated?: (filename: string) => void;
   onExportStateChange?: (state: WhiteboardExportState | null) => void;
+  onHighlightCardRecolored?: (highlightId: string, color: HighlightColor) => void;
   ref?: React.Ref<WhiteboardViewHandle>;
 }
 
@@ -260,6 +274,8 @@ interface WhiteboardSessionProps {
   mentions?: MentionCatalog;
   initialMention?: MentionTarget | null;
   onExportStateChange?: (state: WhiteboardExportState | null) => void;
+  onActivated?: () => void;
+  onHighlightCardRecolored?: (highlightId: string, color: HighlightColor) => void;
   ref?: React.Ref<WhiteboardViewHandle>;
 }
 
@@ -269,22 +285,30 @@ function WhiteboardSession({
   mentions,
   initialMention,
   onExportStateChange,
+  onActivated,
+  onHighlightCardRecolored,
   ref,
 }: WhiteboardSessionProps) {
   const { resolvedTheme } = useTheme();
   const instanceId = React.useId();
   const viewerRef = React.useRef<BoardHandle>(null);
+  const mentionsRef = React.useRef(mentions);
+  mentionsRef.current = mentions;
+  const onActivatedRef = React.useRef(onActivated);
+  onActivatedRef.current = onActivated;
+  const onHighlightCardRecoloredRef = React.useRef(onHighlightCardRecolored);
+  onHighlightCardRecoloredRef.current = onHighlightCardRecolored;
   const [zoom, setZoom] = React.useState(1);
   const [creationTool, setCreationTool] =
     React.useState<BoardCreationTool>("select");
 
   const initialEntry = React.useMemo<HistoryEntry>(
     () => ({
-      scene: canvasToBoardScene(whiteboard.canvas, mentions),
+      scene: canvasToBoardScene(whiteboard.canvas, mentionsRef.current),
       canvas: whiteboard.canvas,
       fileOverrides: {},
     }),
-    [whiteboard.canvas, mentions],
+    [whiteboard.canvas],
   );
   const initialSerialized = React.useMemo(
     () => serializeJsonCanvas(whiteboard.canvas),
@@ -309,7 +333,7 @@ function WhiteboardSession({
         initialEntry,
         initialMention,
         null,
-        mentions,
+        mentionsRef.current,
       );
       initialFocusRef.current = { id: card.id, enter: true };
       return {
@@ -356,6 +380,12 @@ function WhiteboardSession({
   }, [exportLabel, isDirty, onExportStateChange]);
 
   React.useEffect(() => {
+    if (isDirty) {
+      onActivatedRef.current?.();
+    }
+  }, [isDirty]);
+
+  React.useEffect(() => {
     const initialFocus = initialFocusRef.current;
     if (!initialFocus) return;
     initialFocusRef.current = null;
@@ -397,7 +427,7 @@ function WhiteboardSession({
       }
 
       const effectiveMentions = applyFileOverridesToCatalog(
-        mentions,
+        mentionsRef.current,
         stored.fileOverrides,
       );
       const restoredEntry: HistoryEntry = {
@@ -405,6 +435,7 @@ function WhiteboardSession({
         canvas: stored.canvas,
         fileOverrides: stored.fileOverrides,
       };
+      onActivatedRef.current?.();
       setState((prev) => {
         if (onlyIfUntouched && prev.localRevision > 0) return prev;
         return {
@@ -421,7 +452,29 @@ function WhiteboardSession({
       if (sourceId === instanceId) return;
       applyStored(false);
     });
-  }, [whiteboard.filename, initialEntry, initialSerialized, instanceId, mentions]);
+  }, [whiteboard.filename, initialEntry, initialSerialized, instanceId]);
+
+  React.useEffect(() => {
+    if (!mentions) return;
+    setState((prev) => {
+      let anyChanged = false;
+      const nextEntries = prev.entries.map((entry) => {
+        const effectiveMentions = applyFileOverridesToCatalog(
+          mentions,
+          entry.fileOverrides,
+        );
+        const nextScene = reconcileBoardSceneWithMentions(
+          entry.scene,
+          entry.canvas,
+          effectiveMentions,
+        );
+        if (nextScene === entry.scene) return entry;
+        anyChanged = true;
+        return { ...entry, scene: nextScene };
+      });
+      return anyChanged ? { ...prev, entries: nextEntries } : prev;
+    });
+  }, [mentions]);
 
   React.useEffect(() => {
     if (state.localRevision === lastPersistedRevisionRef.current) return;
@@ -434,6 +487,7 @@ function WhiteboardSession({
         sourceId: instanceId,
         fileOverrides: current.fileOverrides,
       });
+      onActivatedRef.current?.();
     }
   }, [
     state.localRevision,
@@ -446,6 +500,22 @@ function WhiteboardSession({
 
   const handleChange = React.useCallback(
     (nextScene: BoardScene, edit: BoardEdit) => {
+      const recoloredHighlightIds: string[] = [];
+      if (edit.type === "recolor-cards" && isHighlightColor(edit.color)) {
+        const idSet = new Set(edit.ids);
+        for (const card of currentRef.current.scene.cards) {
+          if (
+            idSet.has(card.id) &&
+            isCanvasCardMeta(card.data) &&
+            card.data.canvasType === "file" &&
+            card.data.targetKind === "highlight" &&
+            card.data.targetId
+          ) {
+            recoloredHighlightIds.push(card.data.targetId);
+          }
+        }
+      }
+
       setState((prev) => {
         const active = prev.entries[prev.index] ?? initialEntry;
         const nextCanvas = applyBoardEditToCanvas(active.canvas, edit);
@@ -460,13 +530,14 @@ function WhiteboardSession({
             editedNode?.type === "file" &&
             typeof editedNode.file === "string"
           ) {
+            const baseMentions = mentionsRef.current;
             const baseTarget = resolveFilePathToMentionTarget(
               editedNode.file,
-              mentions,
+              baseMentions,
             );
             if (baseTarget && baseTarget.kind === "note") {
               const prevEffectiveMentions = applyFileOverridesToCatalog(
-                mentions,
+                baseMentions,
                 active.fileOverrides,
               );
               const currentTarget =
@@ -497,7 +568,7 @@ function WhiteboardSession({
               }
 
               const nextEffectiveMentions = applyFileOverridesToCatalog(
-                mentions,
+                baseMentions,
                 nextFileOverrides,
               );
               const updatedTarget =
@@ -527,8 +598,14 @@ function WhiteboardSession({
           localRevision: prev.localRevision + 1,
         };
       });
+
+      if (edit.type === "recolor-cards" && isHighlightColor(edit.color)) {
+        for (const highlightId of recoloredHighlightIds) {
+          onHighlightCardRecoloredRef.current?.(highlightId, edit.color);
+        }
+      }
     },
-    [initialEntry, mentions],
+    [initialEntry],
   );
 
   const openMention = React.useCallback(
@@ -548,10 +625,11 @@ function WhiteboardSession({
         active,
         target,
         viewport,
-        mentions,
+        mentionsRef.current,
       );
       currentRef.current = entry;
       handleChange(entry.scene, edit);
+      onActivatedRef.current?.();
       if (viewport) {
         viewerRef.current?.focusCard(card.id, {
           mode: "reveal",
@@ -567,7 +645,129 @@ function WhiteboardSession({
       }
       return "inserted";
     },
-    [handleChange, mentions],
+    [handleChange],
+  );
+
+  const syncHighlightCard = React.useCallback(
+    (target: MentionTarget, options?: { updateColor?: boolean }) => {
+      setState((prev) => {
+        const active = prev.entries[prev.index];
+        if (!active) return prev;
+        const matchingIds = findCardIdsForMention(active.scene, target);
+        if (matchingIds.length === 0) return prev;
+        const targetIdSet = new Set(matchingIds);
+        const effectiveMentions = applyFileOverridesToCatalog(
+          mentionsRef.current,
+          active.fileOverrides,
+        );
+        const nextContent = target.content
+          ? rewriteCardMarkdownMentions(target.content, effectiveMentions)
+          : undefined;
+        const nextTitle = target.source || target.title;
+        const estimatedHeight = estimateMentionCardSize(target).height;
+        const targetColor = mapCanvasColorToCardColor(target.color);
+        const targetPreset = mapCardColorToCanvasPreset(targetColor);
+
+        let sceneChanged = false;
+        const desiredHeights = new Map<string, number>();
+        const cards = active.scene.cards.map((card) => {
+          if (!targetIdSet.has(card.id)) return card;
+          const nextColor = options?.updateColor ? targetColor : card.color;
+          const nextHeight = Math.max(card.height, estimatedHeight);
+          desiredHeights.set(card.id, nextHeight);
+          if (
+            card.title === nextTitle &&
+            card.quote === target.quote &&
+            card.content === nextContent &&
+            card.color === nextColor &&
+            card.height === nextHeight
+          ) {
+            return card;
+          }
+          sceneChanged = true;
+          const updated: Card = {
+            ...card,
+            title: nextTitle,
+            height: nextHeight,
+          };
+          if (target.quote !== undefined) {
+            updated.quote = target.quote;
+          } else {
+            delete updated.quote;
+          }
+          if (nextContent !== undefined) {
+            updated.content = nextContent;
+          } else {
+            delete updated.content;
+          }
+          if (nextColor !== undefined) {
+            updated.color = nextColor;
+          } else {
+            delete updated.color;
+          }
+          return updated;
+        });
+
+        let canvasChanged = false;
+        const nodes = active.canvas.nodes.map((node) => {
+          if (!targetIdSet.has(node.id)) return node;
+          let nextNode = node;
+          let nodeChanged = false;
+          const desiredHeight = desiredHeights.get(node.id);
+          if (desiredHeight !== undefined) {
+            const roundedHeight = Math.round(desiredHeight);
+            if (roundedHeight > nextNode.height) {
+              nextNode = { ...nextNode, height: roundedHeight };
+              nodeChanged = true;
+            }
+          }
+          if (options?.updateColor) {
+            if (targetPreset) {
+              if (nextNode.color !== targetPreset) {
+                nextNode = { ...nextNode, color: targetPreset };
+                nodeChanged = true;
+              }
+            } else if (nextNode.color !== undefined) {
+              const copy = { ...nextNode };
+              delete copy.color;
+              nextNode = copy;
+              nodeChanged = true;
+            }
+          }
+          if (nodeChanged) canvasChanged = true;
+          return nextNode;
+        });
+
+        if (!sceneChanged && !canvasChanged) return prev;
+        const nextEntry: HistoryEntry = {
+          scene: sceneChanged ? { ...active.scene, cards } : active.scene,
+          canvas: canvasChanged ? { ...active.canvas, nodes } : active.canvas,
+          fileOverrides: active.fileOverrides,
+        };
+        const entries = prev.entries.slice();
+        entries[prev.index] = nextEntry;
+        return {
+          entries,
+          index: prev.index,
+          localRevision: canvasChanged
+            ? prev.localRevision + 1
+            : prev.localRevision,
+        };
+      });
+    },
+    [],
+  );
+
+  const removeHighlightCard = React.useCallback(
+    (target: MentionTarget) => {
+      const active = currentRef.current;
+      const matchingIds = findCardIdsForMention(active.scene, target);
+      if (matchingIds.length === 0) return;
+      const edit: BoardEdit = { type: "delete-cards", ids: matchingIds };
+      const nextScene = applyBoardEdit(active.scene, edit);
+      handleChange(nextScene, edit);
+    },
+    [handleChange],
   );
 
   const handleExport = React.useCallback(() => {
@@ -579,9 +779,11 @@ function WhiteboardSession({
     ref,
     () => ({
       openMention,
+      syncHighlightCard,
+      removeHighlightCard,
       exportCanvas: handleExport,
     }),
-    [openMention, handleExport],
+    [openMention, syncHighlightCard, removeHighlightCard, handleExport],
   );
 
   const handleBoardReference = React.useCallback(
@@ -782,6 +984,7 @@ export function WhiteboardView({
   mentions,
   onWhiteboardActivated,
   onExportStateChange,
+  onHighlightCardRecolored,
   ref,
 }: WhiteboardViewProps) {
   const sessionRef = React.useRef<WhiteboardViewHandle>(null);
@@ -816,6 +1019,12 @@ export function WhiteboardView({
     }
   }, [activeWhiteboard, onExportStateChange]);
 
+  const handleActivated = React.useCallback(() => {
+    if (!whiteboard) {
+      onWhiteboardActivated?.(activeWhiteboard.filename);
+    }
+  }, [whiteboard, onWhiteboardActivated, activeWhiteboard.filename]);
+
   React.useImperativeHandle(
     ref,
     () => ({
@@ -837,6 +1046,12 @@ export function WhiteboardView({
         onWhiteboardActivated?.(filename);
         return "inserted";
       },
+      syncHighlightCard(target, options) {
+        sessionRef.current?.syncHighlightCard(target, options);
+      },
+      removeHighlightCard(target) {
+        sessionRef.current?.removeHighlightCard(target);
+      },
       exportCanvas() {
         sessionRef.current?.exportCanvas();
       },
@@ -853,6 +1068,9 @@ export function WhiteboardView({
       mentions={mentions}
       initialMention={whiteboard ? null : ephemeral?.initialMention ?? null}
       onExportStateChange={onExportStateChange}
+      onActivated={handleActivated}
+      onHighlightCardRecolored={onHighlightCardRecolored}
     />
   );
 }
+

@@ -331,34 +331,125 @@ export function createMentionCardId(
   return `${base}-${suffix}`;
 }
 
+export function findCardIdsForMention(
+  scene: BoardScene,
+  target: MentionTarget,
+): string[] {
+  const targetPathNoExt = stripMarkdownExt(
+    normalizeContentPath(target.relPath).toLowerCase(),
+  );
+  const matches: string[] = [];
+  const seen = new Set<string>();
+
+  for (const card of scene.cards) {
+    let matched = false;
+    if (isCanvasCardMeta(card.data) && card.data.canvasType === "file") {
+      if (card.data.targetKey && card.data.targetKey === target.key) {
+        matched = true;
+      } else if (
+        target.id &&
+        card.data.targetId &&
+        card.data.targetId === target.id
+      ) {
+        matched = true;
+      } else {
+        const cardPathNoExt = stripMarkdownExt(
+          normalizeContentPath(card.data.file).toLowerCase(),
+        );
+        if (cardPathNoExt && cardPathNoExt === targetPathNoExt) {
+          matched = true;
+        }
+      }
+    }
+    if (!matched && target.id && card.id === target.id) {
+      matched = true;
+    }
+    if (matched && !seen.has(card.id)) {
+      seen.add(card.id);
+      matches.push(card.id);
+    }
+  }
+  return matches;
+}
+
 export function findCardIdForMention(
   scene: BoardScene,
   target: MentionTarget,
 ): string | null {
-  const targetPathNoExt = stripMarkdownExt(
-    normalizeContentPath(target.relPath).toLowerCase(),
-  );
+  return findCardIdsForMention(scene, target)[0] ?? null;
+}
 
-  for (const card of scene.cards) {
-    if (isCanvasCardMeta(card.data) && card.data.canvasType === "file") {
-      if (card.data.targetKey && card.data.targetKey === target.key) {
-        return card.id;
-      }
-      if (target.id && card.data.targetId && card.data.targetId === target.id) {
-        return card.id;
-      }
-      const cardPathNoExt = stripMarkdownExt(
-        normalizeContentPath(card.data.file).toLowerCase(),
-      );
-      if (cardPathNoExt && cardPathNoExt === targetPathNoExt) {
-        return card.id;
-      }
-    }
-    if (target.id && card.id === target.id) {
-      return card.id;
-    }
+function sameFileMeta(a: unknown, b: unknown): boolean {
+  if (!isCanvasCardMeta(a) || !isCanvasCardMeta(b)) return false;
+  if (a.canvasType !== "file" || b.canvasType !== "file") return false;
+  return (
+    a.file === b.file &&
+    a.subpath === b.subpath &&
+    a.targetKind === b.targetKind &&
+    a.targetKey === b.targetKey &&
+    a.targetId === b.targetId
+  );
+}
+
+/**
+ * Re-projects file-backed cards against an updated `MentionCatalog` without
+ * altering board geometry or disturbing unaffected card references.
+ */
+export function reconcileBoardSceneWithMentions(
+  scene: BoardScene,
+  canvas: JsonCanvasDocument,
+  mentions?: MentionCatalog,
+): BoardScene {
+  if (!mentions || scene.cards.length === 0) return scene;
+  const nodesById = new Map<string, JsonCanvasNode>();
+  for (const node of canvas.nodes) {
+    nodesById.set(node.id, node);
   }
-  return null;
+
+  let changed = false;
+  const cards = scene.cards.map((card) => {
+    const node = nodesById.get(card.id);
+    if (!node || node.type !== "file" || typeof node.file !== "string") {
+      return card;
+    }
+    const resolved = resolveFilePathToMentionTarget(node.file, mentions);
+    if (!resolved) return card;
+
+    const subpath =
+      typeof node.subpath === "string" && node.subpath.length > 0
+        ? node.subpath
+        : undefined;
+    const projected = mentionTargetToCard(
+      resolved,
+      {
+        id: card.id,
+        x: card.x,
+        y: card.y,
+        width: card.width,
+        height: card.height,
+        color: card.color ?? mapCanvasColorToCardColor(node.color),
+        file: node.file,
+        subpath,
+      },
+      mentions,
+    );
+
+    if (
+      card.kind === projected.kind &&
+      card.title === projected.title &&
+      card.quote === projected.quote &&
+      card.content === projected.content &&
+      card.color === projected.color &&
+      sameFileMeta(card.data, projected.data)
+    ) {
+      return card;
+    }
+
+    changed = true;
+    return projected;
+  });
+
+  return changed ? { ...scene, cards } : scene;
 }
 
 /**

@@ -9,6 +9,20 @@ import {
   type WhiteboardExportState,
   type WhiteboardViewHandle,
 } from "@/components/whiteboard/WhiteboardView";
+import {
+  articleHighlightToMentionTarget,
+  createArticleHighlightId,
+  loadStoredArticleHighlights,
+  mergeArticleHighlightsIntoMentions,
+  saveStoredArticleHighlights,
+  subscribeArticleHighlightsStorage,
+  type ArticleHighlight,
+  type ArticleTextAnchor,
+} from "@/lib/article-highlights";
+import {
+  DEFAULT_HIGHLIGHT_COLOR,
+  type HighlightColor,
+} from "@/lib/highlight-color";
 import type { MentionTarget, PostDocument } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ResizeHandle } from "./ResizeHandle";
@@ -32,6 +46,7 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
     setMobileDrawerOpen,
   } = useWorkspace();
 
+  const storageSourceId = React.useId();
   const [mobilePane, setMobilePane] = React.useState<"article" | "whiteboard">(
     "article",
   );
@@ -44,6 +59,12 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
     React.useState<WhiteboardExportState | null>(null);
   const [mobileExportState, setMobileExportState] =
     React.useState<WhiteboardExportState | null>(null);
+  const [articleHighlights, setArticleHighlights] = React.useState<
+    ArticleHighlight[]
+  >([]);
+  const articleHighlightsRef = React.useRef<ArticleHighlight[]>([]);
+  articleHighlightsRef.current = articleHighlights;
+
   const splitContainerRef = React.useRef<HTMLDivElement | null>(null);
   const desktopWhiteboardRef = React.useRef<WhiteboardViewHandle>(null);
   const mobileWhiteboardRef = React.useRef<WhiteboardViewHandle>(null);
@@ -55,6 +76,189 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
     setDesktopExportState(null);
     setMobileExportState(null);
   }, [post.slug]);
+
+  React.useEffect(() => {
+    const initial = loadStoredArticleHighlights(post.slug);
+    articleHighlightsRef.current = initial;
+    setArticleHighlights(initial);
+
+    return subscribeArticleHighlightsStorage(post.slug, (sourceId) => {
+      if (sourceId === storageSourceId) return;
+      const next = loadStoredArticleHighlights(post.slug);
+      articleHighlightsRef.current = next;
+      setArticleHighlights(next);
+    });
+  }, [post.slug, storageSourceId]);
+
+  const effectiveMentions = React.useMemo(
+    () =>
+      mergeArticleHighlightsIntoMentions(
+        post.mentions,
+        articleHighlights,
+        post.slug,
+        post.title,
+      ),
+    [post.mentions, articleHighlights, post.slug, post.title],
+  );
+
+  const commitHighlights = React.useCallback(
+    (next: ArticleHighlight[]) => {
+      articleHighlightsRef.current = next;
+      setArticleHighlights(next);
+      saveStoredArticleHighlights(post.slug, next, {
+        sourceId: storageSourceId,
+      });
+    },
+    [post.slug, storageSourceId],
+  );
+
+  const addHighlight = React.useCallback(
+    (anchor: ArticleTextAnchor, pane: "desktop" | "mobile") => {
+      const existing = articleHighlightsRef.current.find(
+        (h) =>
+          h.startOffset === anchor.startOffset &&
+          h.endOffset === anchor.endOffset &&
+          h.exact === anchor.exact,
+      );
+      let highlight = existing;
+      if (!highlight) {
+        highlight = {
+          id: createArticleHighlightId(),
+          ...anchor,
+          color: DEFAULT_HIGHLIGHT_COLOR,
+          note: "",
+          createdAt: Date.now(),
+        };
+        commitHighlights([...articleHighlightsRef.current, highlight]);
+      }
+      const target = articleHighlightToMentionTarget(
+        highlight,
+        post.slug,
+        post.title,
+      );
+      const boardRef =
+        pane === "desktop" ? desktopWhiteboardRef : mobileWhiteboardRef;
+      boardRef.current?.openMention(target);
+    },
+    [commitHighlights, post.slug, post.title],
+  );
+
+  const handleDesktopAddHighlight = React.useCallback(
+    (anchor: ArticleTextAnchor) => addHighlight(anchor, "desktop"),
+    [addHighlight],
+  );
+
+  const handleMobileAddHighlight = React.useCallback(
+    (anchor: ArticleTextAnchor) => addHighlight(anchor, "mobile"),
+    [addHighlight],
+  );
+
+  const locateHighlight = React.useCallback(
+    (highlight: ArticleHighlight, pane: "desktop" | "mobile") => {
+      const target = articleHighlightToMentionTarget(
+        highlight,
+        post.slug,
+        post.title,
+      );
+      const boardRef =
+        pane === "desktop" ? desktopWhiteboardRef : mobileWhiteboardRef;
+      boardRef.current?.openMention(target);
+    },
+    [post.slug, post.title],
+  );
+
+  const handleDesktopLocateHighlight = React.useCallback(
+    (highlight: ArticleHighlight) => locateHighlight(highlight, "desktop"),
+    [locateHighlight],
+  );
+
+  const handleMobileLocateHighlight = React.useCallback(
+    (highlight: ArticleHighlight) => locateHighlight(highlight, "mobile"),
+    [locateHighlight],
+  );
+
+  const handleLocateHighlightOnMobileBoard = React.useCallback(
+    (highlight: ArticleHighlight) => {
+      const target = articleHighlightToMentionTarget(
+        highlight,
+        post.slug,
+        post.title,
+      );
+      setMobilePane("whiteboard");
+      mobileWhiteboardRef.current?.openMention(target);
+    },
+    [post.slug, post.title],
+  );
+
+  const handleUpdateHighlightNote = React.useCallback(
+    (id: string, note: string) => {
+      const current = articleHighlightsRef.current;
+      const existing = current.find((h) => h.id === id);
+      if (!existing || existing.note === note) return;
+      const updated: ArticleHighlight = { ...existing, note };
+      commitHighlights(current.map((h) => (h.id === id ? updated : h)));
+      const target = articleHighlightToMentionTarget(
+        updated,
+        post.slug,
+        post.title,
+      );
+      desktopWhiteboardRef.current?.syncHighlightCard(target);
+      mobileWhiteboardRef.current?.syncHighlightCard(target);
+    },
+    [commitHighlights, post.slug, post.title],
+  );
+
+  const handleChangeHighlightColor = React.useCallback(
+    (id: string, color: HighlightColor) => {
+      const current = articleHighlightsRef.current;
+      const existing = current.find((h) => h.id === id);
+      if (!existing || existing.color === color) return;
+      const updated: ArticleHighlight = { ...existing, color };
+      commitHighlights(current.map((h) => (h.id === id ? updated : h)));
+      const target = articleHighlightToMentionTarget(
+        updated,
+        post.slug,
+        post.title,
+      );
+      desktopWhiteboardRef.current?.syncHighlightCard(target, {
+        updateColor: true,
+      });
+      mobileWhiteboardRef.current?.syncHighlightCard(target, {
+        updateColor: true,
+      });
+    },
+    [commitHighlights, post.slug, post.title],
+  );
+
+  const handleRemoveHighlight = React.useCallback(
+    (id: string) => {
+      const current = articleHighlightsRef.current;
+      const existing = current.find((h) => h.id === id);
+      if (!existing) return;
+      commitHighlights(current.filter((h) => h.id !== id));
+      const target = articleHighlightToMentionTarget(
+        existing,
+        post.slug,
+        post.title,
+      );
+      desktopWhiteboardRef.current?.removeHighlightCard(target);
+      mobileWhiteboardRef.current?.removeHighlightCard(target);
+    },
+    [commitHighlights, post.slug, post.title],
+  );
+
+  const handleHighlightCardRecolored = React.useCallback(
+    (highlightId: string, color: HighlightColor) => {
+      const current = articleHighlightsRef.current;
+      const existing = current.find((h) => h.id === highlightId);
+      if (!existing || existing.color === color) return;
+      const updated: ArticleHighlight = { ...existing, color };
+      commitHighlights(
+        current.map((h) => (h.id === highlightId ? updated : h)),
+      );
+    },
+    [commitHighlights],
+  );
 
   const handleDesktopMention = React.useCallback((target: MentionTarget) => {
     desktopWhiteboardRef.current?.openMention(target);
@@ -159,8 +363,15 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
             date={post.date}
             content={post.content}
             isAbout={post.isAbout}
-            mentions={post.mentions}
+            mentions={effectiveMentions}
             onOpenMention={handleMobileMention}
+            highlights={articleHighlights}
+            onAddHighlight={handleMobileAddHighlight}
+            onLocateHighlight={handleMobileLocateHighlight}
+            onLocateHighlightOnMobileBoard={handleLocateHighlightOnMobileBoard}
+            onUpdateHighlightNote={handleUpdateHighlightNote}
+            onChangeHighlightColor={handleChangeHighlightColor}
+            onRemoveHighlight={handleRemoveHighlight}
           />
         </div>
         <div className={cn("h-full w-full", !isMobileWhiteboard && "hidden")}>
@@ -169,9 +380,10 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
             whiteboard={post.whiteboard}
             postTitle={post.title}
             postSlug={post.slug}
-            mentions={post.mentions}
+            mentions={effectiveMentions}
             onWhiteboardActivated={setMobileActivatedFilename}
             onExportStateChange={setMobileExportState}
+            onHighlightCardRecolored={handleHighlightCardRecolored}
           />
         </div>
       </div>
@@ -217,8 +429,14 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
               date={post.date}
               content={post.content}
               isAbout={post.isAbout}
-              mentions={post.mentions}
+              mentions={effectiveMentions}
               onOpenMention={handleDesktopMention}
+              highlights={articleHighlights}
+              onAddHighlight={handleDesktopAddHighlight}
+              onLocateHighlight={handleDesktopLocateHighlight}
+              onUpdateHighlightNote={handleUpdateHighlightNote}
+              onChangeHighlightColor={handleChangeHighlightColor}
+              onRemoveHighlight={handleRemoveHighlight}
             />
           </div>
         </div>
@@ -275,9 +493,10 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
               whiteboard={post.whiteboard}
               postTitle={post.title}
               postSlug={post.slug}
-              mentions={post.mentions}
+              mentions={effectiveMentions}
               onWhiteboardActivated={setDesktopActivatedFilename}
               onExportStateChange={setDesktopExportState}
+              onHighlightCardRecolored={handleHighlightCardRecolored}
             />
           </div>
         </div>
@@ -285,3 +504,4 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
     </div>
   );
 }
+
