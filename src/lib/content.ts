@@ -28,6 +28,7 @@ const ABOUT_PATH = path.join(CONTENT_DIR, "ABOUT.md");
 interface RawFrontmatter {
   title?: unknown;
   date?: unknown;
+  createdTime?: unknown;
   summary?: unknown;
   whiteboard?: unknown;
 }
@@ -338,41 +339,53 @@ export function getAllPostSlugs(): string[] {
 
 export function getAllPostsMeta(): PostMeta[] {
   const slugs = getAllPostSlugs();
-  const posts: PostMeta[] = slugs.map((slug) => {
-    const filePath = path.join(POSTS_DIR, `${slug}.md`);
-    const raw = fs.readFileSync(filePath, "utf8");
-    const { data } = matter(raw);
-    const fm = data as RawFrontmatter;
-    const title =
-      typeof fm.title === "string" && fm.title.trim().length > 0
-        ? fm.title.trim()
-        : slug;
-    const date = normalizeDate(fm.date);
-    const { year, monthDay } = parseDateParts(date);
-    const summary =
-      typeof fm.summary === "string" && fm.summary.trim().length > 0
-        ? fm.summary.trim()
-        : undefined;
-    const whiteboardFile = normalizeWhiteboardFilename(fm.whiteboard);
+  const entries: Array<{ post: PostMeta; createdTime: string }> = slugs.map(
+    (slug) => {
+      const filePath = path.join(POSTS_DIR, `${slug}.md`);
+      const raw = fs.readFileSync(filePath, "utf8");
+      const { data } = matter(raw);
+      const fm = data as RawFrontmatter;
+      const title =
+        typeof fm.title === "string" && fm.title.trim().length > 0
+          ? fm.title.trim()
+          : slug;
+      const date = normalizeDate(fm.date);
+      const createdTime =
+        typeof fm.createdTime === "string" ? fm.createdTime.trim() : "";
+      const { year, monthDay } = parseDateParts(date);
+      const summary =
+        typeof fm.summary === "string" && fm.summary.trim().length > 0
+          ? fm.summary.trim()
+          : undefined;
+      const whiteboardFile = normalizeWhiteboardFilename(fm.whiteboard);
 
-    return {
-      slug,
-      title,
-      date,
-      year,
-      monthDay,
-      summary,
-      whiteboardFile,
-      hasWhiteboard: whiteboardExists(whiteboardFile),
-    };
-  });
+      return {
+        post: {
+          slug,
+          title,
+          date,
+          year,
+          monthDay,
+          summary,
+          whiteboardFile,
+          hasWhiteboard: whiteboardExists(whiteboardFile),
+        },
+        createdTime,
+      };
+    },
+  );
 
-  return posts.sort((a, b) => {
-    if (a.date !== b.date) {
-      return b.date.localeCompare(a.date);
-    }
-    return a.slug.localeCompare(b.slug);
-  });
+  return entries
+    .sort((a, b) => {
+      if (a.post.date !== b.post.date) {
+        return b.post.date.localeCompare(a.post.date);
+      }
+      if (a.createdTime && b.createdTime && a.createdTime !== b.createdTime) {
+        return b.createdTime.localeCompare(a.createdTime);
+      }
+      return a.post.slug.localeCompare(b.post.slug);
+    })
+    .map((entry) => entry.post);
 }
 
 export function getPostsGroupedByYear(): YearGroup[] {
