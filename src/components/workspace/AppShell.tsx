@@ -51,7 +51,7 @@ export function AppShell({
             style={{ width: sidebarWidth }}
             className="flex h-full flex-col bg-sidebar text-sidebar-foreground"
           >
-            <div className="flex h-10 shrink-0 items-center border-b border-sidebar-border bg-muted/30 px-2.5">
+            <div className="flex shrink-0 items-center px-2 pt-2 pb-1">
               <Button
                 type="button"
                 variant="ghost"
@@ -59,7 +59,7 @@ export function AppShell({
                 onClick={toggleSidebarCollapsed}
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar (⌘/)"
-                className="text-muted-foreground"
+                className="text-muted-foreground hover:text-foreground"
               >
                 <PanelLeft className="size-4" />
               </Button>
@@ -85,7 +85,7 @@ export function AppShell({
       {/* Mobile & tablet slide-over sidebar drawer */}
       <Sheet open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
         <SheetContent side="left" className="p-0 lg:hidden">
-          <SheetHeader>
+          <SheetHeader className="h-10 border-b-0 bg-transparent">
             <SheetTitle className="sr-only">{siteName}</SheetTitle>
             <SheetDescription>Browse posts and switch theme</SheetDescription>
           </SheetHeader>

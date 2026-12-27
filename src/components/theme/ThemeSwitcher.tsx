@@ -1,14 +1,7 @@
 "use client";
 
-import { ChevronsUpDown, Monitor, Moon, Sun } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Monitor, Moon, Sun } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useTheme, type ThemeMode } from "./ThemeProvider";
 
 const OPTIONS: Array<{
@@ -21,60 +14,37 @@ const OPTIONS: Array<{
   { value: "system", label: "System", icon: Monitor },
 ];
 
-function isThemeMode(value: string): value is ThemeMode {
-  return value === "light" || value === "dark" || value === "system";
-}
-
 export function ThemeSwitcher() {
   const { mode, setMode } = useTheme();
-  const current = OPTIONS.find((option) => option.value === mode) ?? OPTIONS[2];
-  const CurrentIcon = current.icon;
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          aria-label={`Theme: ${current.label}`}
-          className="h-8 w-full justify-between px-2.5 font-normal text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <CurrentIcon className="size-4 shrink-0" />
-            <span className="truncate">{current.label}</span>
-          </span>
-          <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side="top"
-        align="start"
-        sideOffset={6}
-        className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-36"
-      >
-        <DropdownMenuRadioGroup
-          value={mode}
-          onValueChange={(value) => {
-            if (isThemeMode(value)) {
-              setMode(value);
-            }
-          }}
-        >
-          {OPTIONS.map((option) => {
-            const Icon = option.icon;
-            return (
-              <DropdownMenuRadioItem
-                key={option.value}
-                value={option.value}
-                indicatorSide="right"
-              >
-                <Icon className="size-4 shrink-0 text-muted-foreground" />
-                <span>{option.label}</span>
-              </DropdownMenuRadioItem>
-            );
-          })}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div
+      role="group"
+      aria-label="Theme"
+      className="inline-flex items-center gap-0.5 rounded-lg bg-sidebar-accent/75 p-0.5"
+    >
+      {OPTIONS.map((option) => {
+        const Icon = option.icon;
+        const active = mode === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            onClick={() => setMode(option.value)}
+            aria-label={option.label}
+            aria-pressed={active}
+            title={option.label}
+            className={cn(
+              "inline-flex size-7 items-center justify-center rounded-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+              active
+                ? "bg-background text-foreground shadow-2xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-3.5 shrink-0" />
+          </button>
+        );
+      })}
+    </div>
   );
 }
