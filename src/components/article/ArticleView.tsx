@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { FileText, Highlighter } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTheme } from "@/components/theme/ThemeProvider";
@@ -192,7 +191,6 @@ export function ArticleView({
           const kind: MentionTargetKind =
             target?.kind ??
             (mentionKind === "highlight" ? "highlight" : "note");
-          const Icon = kind === "highlight" ? Highlighter : FileText;
           const displayLabel = mentionLabel || target?.label || children;
 
           if (!target || mentionMissing === "true") {
@@ -203,7 +201,6 @@ export function ArticleView({
                 data-mention-kind={kind}
                 title="Target unavailable"
               >
-                <Icon aria-hidden="true" className="quipu-reference-chip-icon" />
                 <span className="max-w-72 truncate">{displayLabel}</span>
               </span>
             );
@@ -223,7 +220,6 @@ export function ArticleView({
               title={hint}
               onClick={() => onOpenMention?.(target)}
             >
-              <Icon aria-hidden="true" className="quipu-reference-chip-icon" />
               <span className="max-w-72 truncate">{displayLabel}</span>
             </button>
           );
