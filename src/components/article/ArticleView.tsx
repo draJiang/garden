@@ -243,6 +243,18 @@ export function ArticleView({
           </a>
         );
       },
+      img(props) {
+        const { alt = "", ...rest } = props;
+        return (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            {...rest}
+            alt={alt}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+          />
+        );
+      },
     }),
     [catalog, onOpenMention],
   );

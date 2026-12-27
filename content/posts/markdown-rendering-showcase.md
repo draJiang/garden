@@ -2,6 +2,7 @@
 title: Markdown Rendering Showcase
 date: "2026-12-26"
 summary: A comprehensive Markdown specimen covering headings, inline formatting, images, tables, code blocks, task lists, blockquotes, and interactive Quipu Mentions.
+hidden: true
 ---
 
 这是一篇用于测试 Garden 正文排版、图片渲染、GFM 扩展语法与右侧白板 Mention 联动的完整 Markdown 示例文章。你可以在左下角切换 **Light / Dark / System** 主题，并拖动中间分隔条观察宽窄栏下的阅读体验。

@@ -3,6 +3,7 @@ title: Building a Digital Garden
 date: "2026-12-25"
 summary: Designing a calm three-pane personal website inspired by Quipu with local Markdown and optional JSON Canvas boards.
 whiteboard: garden-architecture.canvas
+hidden: true
 ---
 
 搭建一个个人网站时，我最先考虑的不是动效或装饰，而是**阅读的连续性**和**思考的空间感**。

@@ -31,6 +31,7 @@ interface RawFrontmatter {
   createdTime?: unknown;
   summary?: unknown;
   whiteboard?: unknown;
+  hidden?: unknown;
 }
 
 function normalizeDate(value: unknown): string {
@@ -339,7 +340,7 @@ export function getAllPostSlugs(): string[] {
 
 export function getAllPostsMeta(): PostMeta[] {
   const slugs = getAllPostSlugs();
-  const entries: Array<{ post: PostMeta; createdTime: string }> = slugs.map(
+  const entries: Array<{ post: PostMeta; createdTime: string; hidden: boolean }> = slugs.map(
     (slug) => {
       const filePath = path.join(POSTS_DIR, `${slug}.md`);
       const raw = fs.readFileSync(filePath, "utf8");
@@ -371,11 +372,13 @@ export function getAllPostsMeta(): PostMeta[] {
           hasWhiteboard: whiteboardExists(whiteboardFile),
         },
         createdTime,
+        hidden: fm.hidden === true,
       };
     },
   );
 
   return entries
+    .filter((entry) => !entry.hidden)
     .sort((a, b) => {
       if (a.post.date !== b.post.date) {
         return b.post.date.localeCompare(a.post.date);

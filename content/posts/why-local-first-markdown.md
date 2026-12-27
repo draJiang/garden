@@ -2,6 +2,7 @@
 title: Why Local-First Markdown
 date: "2025-09-14"
 summary: Notes on longevity, portability, and keeping personal writing independent from hosted platforms.
+hidden: true
 ---
 
 选择把写作保存在纯文本 Markdown 里，本质上是在为**十年后的自己**做决定。

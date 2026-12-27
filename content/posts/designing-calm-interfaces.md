@@ -2,6 +2,7 @@
 title: Designing Calm Interfaces
 date: "2025-06-02"
 summary: Observations on spacing, neutral palettes, and micro-interactions in desktop-inspired web tools.
+hidden: true
 ---
 
 在信息密集的工具类界面里，“安静”是一种稀缺品质。

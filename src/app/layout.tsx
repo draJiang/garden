@@ -13,6 +13,7 @@ export const metadata: Metadata = {
   },
   description:
     "A calm personal website and digital garden styled after Quipu, pairing Markdown essays with optional JSON Canvas whiteboards.",
+  referrer: "no-referrer",
 };
 
 export const viewport: Viewport = {

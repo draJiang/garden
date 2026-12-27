@@ -3,6 +3,7 @@ title: Spatial Reading Notes
 date: "2026-11-08"
 summary: Turning linear highlights into connected ideas on a two-dimensional canvas.
 whiteboard: reading-flow.canvas
+hidden: true
 ---
 
 线性笔记擅长记录过程，但不太擅长展示**概念之间的并行关系**。
