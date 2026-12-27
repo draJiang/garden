@@ -201,7 +201,7 @@ export function ArticleView({
                 data-mention-kind={kind}
                 title="Target unavailable"
               >
-                <span className="max-w-72 truncate">{displayLabel}</span>
+                <span className="break-words">{displayLabel}</span>
               </span>
             );
           }
@@ -220,7 +220,7 @@ export function ArticleView({
               title={hint}
               onClick={() => onOpenMention?.(target)}
             >
-              <span className="max-w-72 truncate">{displayLabel}</span>
+              <span className="break-words">{displayLabel}</span>
             </button>
           );
         }
