@@ -100,6 +100,10 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
       ),
     [post.mentions, articleHighlights, post.slug, post.title],
   );
+  const articleHighlightIds = React.useMemo(
+    () => articleHighlights.map((h) => h.id),
+    [articleHighlights],
+  );
 
   const commitHighlights = React.useCallback(
     (next: ArticleHighlight[]) => {
@@ -384,6 +388,8 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
             onWhiteboardActivated={setMobileActivatedFilename}
             onExportStateChange={setMobileExportState}
             onHighlightCardRecolored={handleHighlightCardRecolored}
+            onHighlightCardNoteUpdated={handleUpdateHighlightNote}
+            articleHighlightIds={articleHighlightIds}
           />
         </div>
       </div>
@@ -497,6 +503,8 @@ export function DocumentWorkspace({ post }: DocumentWorkspaceProps) {
               onWhiteboardActivated={setDesktopActivatedFilename}
               onExportStateChange={setDesktopExportState}
               onHighlightCardRecolored={handleHighlightCardRecolored}
+              onHighlightCardNoteUpdated={handleUpdateHighlightNote}
+              articleHighlightIds={articleHighlightIds}
             />
           </div>
         </div>

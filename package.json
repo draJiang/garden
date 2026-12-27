@@ -10,7 +10,7 @@
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
-    "@quipu/ui": "github:draJiang/quipu-ui#9b6ae21397ac94273e7b009f246a06e1489c4540",
+    "@quipu/ui": "github:draJiang/quipu-ui#1cd2e755064d6463b04a29d7fae554a39bcf8a11",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-dropdown-menu": "^2.3.2",
     "@radix-ui/react-slot": "^1.2.4",

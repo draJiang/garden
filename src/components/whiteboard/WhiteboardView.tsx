@@ -47,8 +47,10 @@ import {
   normalizeContentPath,
   resolveFilePathToMentionTarget,
   resolveMentionTarget,
+  restoreCardMarkdownMentions,
   rewriteCardMarkdownMentions,
   stripMarkdownExt,
+  updateHighlightRawMarkdown,
   updateNoteRawMarkdown,
 } from "@/lib/mentions";
 import {
@@ -97,6 +99,8 @@ export interface WhiteboardViewProps {
   onWhiteboardActivated?: (filename: string) => void;
   onExportStateChange?: (state: WhiteboardExportState | null) => void;
   onHighlightCardRecolored?: (highlightId: string, color: HighlightColor) => void;
+  onHighlightCardNoteUpdated?: (highlightId: string, note: string) => void;
+  articleHighlightIds?: readonly string[];
   ref?: React.Ref<WhiteboardViewHandle>;
 }
 
@@ -199,7 +203,7 @@ function syncEditedFileCardInScene(
 
   const cards = scene.cards.map((card) => {
     if (
-      card.kind !== "note" ||
+      (card.kind !== "note" && card.kind !== "highlight") ||
       !isCanvasCardMeta(card.data) ||
       card.data.canvasType !== "file"
     ) {
@@ -212,6 +216,20 @@ function syncEditedFileCardInScene(
       stripMarkdownExt(normalizeContentPath(card.data.file).toLowerCase()) ===
       targetPathNoExt;
     if (!matchesKey && !matchesPath) return card;
+    if (card.kind === "highlight") {
+      const normalizedContent = nextContent || undefined;
+      if (card.content === normalizedContent) {
+        return card;
+      }
+      changed = true;
+      const updated: Card = { ...card };
+      if (normalizedContent !== undefined) {
+        updated.content = normalizedContent;
+      } else {
+        delete updated.content;
+      }
+      return updated;
+    }
     if (card.title === updatedTarget.title && card.content === nextContent) {
       return card;
     }
@@ -275,6 +293,8 @@ interface WhiteboardSessionProps {
   onExportStateChange?: (state: WhiteboardExportState | null) => void;
   onActivated?: () => void;
   onHighlightCardRecolored?: (highlightId: string, color: HighlightColor) => void;
+  onHighlightCardNoteUpdated?: (highlightId: string, note: string) => void;
+  articleHighlightIds?: readonly string[];
   ref?: React.Ref<WhiteboardViewHandle>;
 }
 
@@ -286,6 +306,8 @@ function WhiteboardSession({
   onExportStateChange,
   onActivated,
   onHighlightCardRecolored,
+  onHighlightCardNoteUpdated,
+  articleHighlightIds,
   ref,
 }: WhiteboardSessionProps) {
   const { resolvedTheme } = useTheme();
@@ -297,6 +319,13 @@ function WhiteboardSession({
   onActivatedRef.current = onActivated;
   const onHighlightCardRecoloredRef = React.useRef(onHighlightCardRecolored);
   onHighlightCardRecoloredRef.current = onHighlightCardRecolored;
+  const onHighlightCardNoteUpdatedRef = React.useRef(onHighlightCardNoteUpdated);
+  onHighlightCardNoteUpdatedRef.current = onHighlightCardNoteUpdated;
+  const articleHighlightIdSetRef = React.useRef<ReadonlySet<string>>(new Set());
+  articleHighlightIdSetRef.current = React.useMemo(
+    () => new Set(articleHighlightIds ?? []),
+    [articleHighlightIds],
+  );
   const [zoom, setZoom] = React.useState(1);
   const [creationTool, setCreationTool] =
     React.useState<BoardCreationTool>("select");
@@ -515,13 +544,47 @@ function WhiteboardSession({
         }
       }
 
+      let updatedArticleHighlightNote:
+        | { id: string; note: string }
+        | null = null;
+      if (edit.type === "update-card-content") {
+        const editedCard = currentRef.current.scene.cards.find(
+          (card) => card.id === edit.id,
+        );
+        if (
+          editedCard &&
+          isCanvasCardMeta(editedCard.data) &&
+          editedCard.data.canvasType === "file" &&
+          editedCard.data.targetKind === "highlight" &&
+          editedCard.data.targetId &&
+          articleHighlightIdSetRef.current.has(editedCard.data.targetId)
+        ) {
+          const prevEffectiveMentions = applyFileOverridesToCatalog(
+            mentionsRef.current,
+            currentRef.current.fileOverrides,
+          );
+          updatedArticleHighlightNote = {
+            id: editedCard.data.targetId,
+            note: restoreCardMarkdownMentions(
+              edit.content,
+              prevEffectiveMentions,
+            )
+              .replace(/\r\n/g, "\n")
+              .trim(),
+          };
+        }
+      }
+
       setState((prev) => {
         const active = prev.entries[prev.index] ?? initialEntry;
         const nextCanvas = applyBoardEditToCanvas(active.canvas, edit);
         let nextFileOverrides = active.fileOverrides;
         let resolvedScene = nextScene;
 
-        if (edit.type === "update-card-content") {
+        if (
+          edit.type === "update-card-content" &&
+          !updatedArticleHighlightNote
+        ) {
           const editedNode = active.canvas.nodes.find(
             (node) => node.id === edit.id,
           );
@@ -534,7 +597,10 @@ function WhiteboardSession({
               editedNode.file,
               baseMentions,
             );
-            if (baseTarget && baseTarget.kind === "note") {
+            if (
+              baseTarget &&
+              (baseTarget.kind === "note" || baseTarget.kind === "highlight")
+            ) {
               const prevEffectiveMentions = applyFileOverridesToCatalog(
                 baseMentions,
                 active.fileOverrides,
@@ -544,11 +610,18 @@ function WhiteboardSession({
                   editedNode.file,
                   prevEffectiveMentions,
                 ) ?? baseTarget;
-              const nextRaw = updateNoteRawMarkdown(
-                currentTarget,
-                { content: edit.content, title: edit.title },
-                prevEffectiveMentions,
-              );
+              const nextRaw =
+                baseTarget.kind === "highlight"
+                  ? updateHighlightRawMarkdown(
+                      currentTarget,
+                      edit.content,
+                      prevEffectiveMentions,
+                    )
+                  : updateNoteRawMarkdown(
+                      currentTarget,
+                      { content: edit.content, title: edit.title },
+                      prevEffectiveMentions,
+                    );
 
               if (
                 baseTarget.rawMarkdown !== undefined &&
@@ -602,6 +675,12 @@ function WhiteboardSession({
         for (const highlightId of recoloredHighlightIds) {
           onHighlightCardRecoloredRef.current?.(highlightId, edit.color);
         }
+      }
+      if (updatedArticleHighlightNote) {
+        onHighlightCardNoteUpdatedRef.current?.(
+          updatedArticleHighlightNote.id,
+          updatedArticleHighlightNote.note,
+        );
       }
     },
     [initialEntry],
@@ -977,6 +1056,8 @@ export function WhiteboardView({
   onWhiteboardActivated,
   onExportStateChange,
   onHighlightCardRecolored,
+  onHighlightCardNoteUpdated,
+  articleHighlightIds,
   ref,
 }: WhiteboardViewProps) {
   const sessionRef = React.useRef<WhiteboardViewHandle>(null);
@@ -1062,6 +1143,8 @@ export function WhiteboardView({
       onExportStateChange={onExportStateChange}
       onActivated={handleActivated}
       onHighlightCardRecolored={onHighlightCardRecolored}
+      onHighlightCardNoteUpdated={onHighlightCardNoteUpdated}
+      articleHighlightIds={articleHighlightIds}
     />
   );
 }

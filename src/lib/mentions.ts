@@ -988,6 +988,71 @@ export function updateNoteRawMarkdown(
 }
 
 /**
+ * Updates a file-backed Highlight's raw Markdown after an inline whiteboard note
+ * edit, preserving original YAML frontmatter and blockquote quote lines verbatim
+ * while restoring rewritten mention chips back to `[[wikilink]]` syntax.
+ */
+export function updateHighlightRawMarkdown(
+  target: MentionTarget,
+  noteMarkdown: string,
+  catalog?: MentionCatalog,
+): string {
+  const restoredNote = restoreCardMarkdownMentions(noteMarkdown, catalog)
+    .replace(/\r\n/g, "\n")
+    .trim();
+
+  if (target.rawMarkdown === undefined) {
+    return reconstructMentionMarkdown({ ...target, content: restoredNote });
+  }
+
+  const split = splitSimpleFrontmatter(target.rawMarkdown);
+  const eol = split.eol;
+  const lines = split.body.replace(/\r\n/g, "\n").trimStart().split("\n");
+  let cursor = 0;
+  while (cursor < lines.length && lines[cursor]!.trim() === "") {
+    cursor++;
+  }
+
+  let quoteBlock = "";
+  if (cursor < lines.length && /^\s*>/.test(lines[cursor]!)) {
+    const rawQuoteLines: string[] = [];
+    while (cursor < lines.length && /^\s*>/.test(lines[cursor]!)) {
+      rawQuoteLines.push(lines[cursor]!);
+      cursor++;
+    }
+    quoteBlock = rawQuoteLines.join(eol);
+  } else {
+    const hasFmQuote =
+      typeof split.frontmatter.quote === "string" &&
+      split.frontmatter.quote.trim().length > 0;
+    if (!hasFmQuote) {
+      const rest = lines.slice(cursor).join("\n").trim();
+      if (rest) {
+        const splitIdx = rest.indexOf("\n\n");
+        const rawQuote = splitIdx !== -1 ? rest.slice(0, splitIdx).trim() : rest;
+        quoteBlock = rawQuote.replace(/\n/g, eol);
+      }
+    }
+  }
+
+  const sections: string[] = [];
+  if (split.frontmatterBlock !== null) {
+    sections.push(
+      split.frontmatterBlock.trimEnd().replace(/\r?\n---$/, `${eol}---`),
+    );
+  }
+  if (quoteBlock) {
+    sections.push(quoteBlock);
+  }
+  if (restoredNote) {
+    sections.push(restoredNote.replace(/\n/g, eol));
+  }
+
+  if (sections.length === 0) return "";
+  return `${sections.join(`${eol}${eol}`)}${eol}`;
+}
+
+/**
  * Re-parses any targets in `catalog` that have client-side raw Markdown edits
  * (`fileOverrides` keyed by normalized `relPath`), without requiring Node fs/gray-matter.
  */

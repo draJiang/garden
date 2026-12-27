@@ -5,6 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  applyFileOverridesToCatalog,
+  parseHighlightMarkdown,
+  updateHighlightRawMarkdown,
+} from "../src/lib/mentions.ts";
+import {
   applyBoardEditToCanvas,
   canvasToBoardScene,
   createMentionCardId,
@@ -484,4 +489,59 @@ test("bridges article highlights into MentionTargets, reconciles stub cards, and
   assert.match(entries[bundledPath] ?? "", /color: blue/);
   assert.match(entries[bundledPath] ?? "", /> 线性笔记擅长记录过程/);
   assert.match(entries[bundledPath] ?? "", /Added thought on spatial layout\./);
+});
+
+test("updateHighlightRawMarkdown preserves frontmatter and quote while updating or clearing note", () => {
+  const originalRaw =
+    "---\ntitle: Calm Technology\nsource: Designing Calm Technology\ncolor: green\n---\n\n> Technology should inform and create calm.\n> It should sit in the periphery.\n\nOriginal note.\n";
+  const target = parseHighlightMarkdown(
+    "> Technology should inform and create calm.\n> It should sit in the periphery.\n\nOriginal note.\n",
+    {
+      title: "Calm Technology",
+      source: "Designing Calm Technology",
+      color: "green",
+    },
+    "highlights/calm-technology.md",
+    originalRaw,
+  );
+  const catalog = { [target.key]: target };
+
+  // Editing the note preserves frontmatter and multi-line blockquote verbatim.
+  const editedRaw = updateHighlightRawMarkdown(
+    target,
+    "Updated thought on periphery.",
+    catalog,
+  );
+  assert.equal(
+    editedRaw,
+    "---\ntitle: Calm Technology\nsource: Designing Calm Technology\ncolor: green\n---\n\n> Technology should inform and create calm.\n> It should sit in the periphery.\n\nUpdated thought on periphery.\n",
+  );
+
+  // Override catalog re-parses the updated note without touching source/quote/color.
+  const overridden = applyFileOverridesToCatalog(catalog, {
+    [target.relPath]: editedRaw,
+  });
+  const reparsed = overridden?.[target.key];
+  assert.equal(reparsed?.source, "Designing Calm Technology");
+  assert.equal(reparsed?.color, "green");
+  assert.equal(
+    reparsed?.quote,
+    "Technology should inform and create calm.\nIt should sit in the periphery.",
+  );
+  assert.equal(reparsed?.content, "Updated thought on periphery.");
+
+  // Clearing the note leaves frontmatter + quote intact.
+  const clearedRaw = updateHighlightRawMarkdown(reparsed!, "   \n  ", overridden);
+  assert.equal(
+    clearedRaw,
+    "---\ntitle: Calm Technology\nsource: Designing Calm Technology\ncolor: green\n---\n\n> Technology should inform and create calm.\n> It should sit in the periphery.\n",
+  );
+
+  // Restoring the original note yields byte-identical rawMarkdown.
+  const restoredRaw = updateHighlightRawMarkdown(
+    reparsed!,
+    "Original note.",
+    overridden,
+  );
+  assert.equal(restoredRaw, originalRaw);
 });
