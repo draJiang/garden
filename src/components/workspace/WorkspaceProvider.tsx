@@ -8,7 +8,8 @@ const STORAGE_KEYS = {
   splitRatio: "garden:split-ratio:v1",
 } as const;
 
-export const DEFAULT_SIDEBAR_WIDTH = 236;
+// Matches the shadcn/ui Sidebar preset (16rem / w-64).
+export const DEFAULT_SIDEBAR_WIDTH = 256;
 export const MIN_SIDEBAR_WIDTH = 180;
 export const MAX_SIDEBAR_WIDTH = 420;
 
