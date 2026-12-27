@@ -4,7 +4,6 @@ import * as React from "react";
 import {
   ExternalLink,
   FileText,
-  Maximize,
   Minus,
   MousePointer2,
   Plus,
@@ -936,12 +935,17 @@ function WhiteboardSession({
         >
           <Minus className="size-3.5" />
         </Button>
-        <output
-          aria-label="Zoom level"
-          className="min-w-11 px-1 text-center font-mono text-[11px] tabular-nums text-muted-foreground select-none"
+        <Button
+          type="button"
+          variant="ghost"
+          size="compact"
+          onClick={() => viewerRef.current?.fit({ animate: true })}
+          aria-label={`Fit board (${Math.round(zoom * 100)}%)`}
+          title="Fit board"
+          className="min-w-11 px-1.5 font-mono text-[11px] font-normal tabular-nums text-muted-foreground hover:text-foreground select-none"
         >
           {Math.round(zoom * 100)}%
-        </output>
+        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -952,18 +956,6 @@ function WhiteboardSession({
           className="text-muted-foreground hover:text-foreground"
         >
           <Plus className="size-3.5" />
-        </Button>
-        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-compact"
-          onClick={() => viewerRef.current?.fit({ animate: true })}
-          aria-label="Fit board"
-          title="Fit board"
-          className="text-muted-foreground hover:text-foreground"
-        >
-          <Maximize className="size-3.5" />
         </Button>
       </div>
     </section>
