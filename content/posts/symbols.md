@@ -60,7 +60,7 @@ maturity: "seedling"
 
 - [[notes/c8ac7d79-4ee0-418a-9476-0ef484dbf90b|数据流通与原子化方法论有助于利用不同工具实现目标]]
 
-- [[posts/fbddf42c-d6f6-474d-9a84-0a2a80196574|高效与直觉]]，通过从符号角度、[[notes/7f526777-0ab1-4f99-9782-72d63ebacde9|通信/信息系统]]角度解决这个问题
+- [[posts/efficiency-and-intuition|高效与直觉]]，通过从符号角度、[[notes/7f526777-0ab1-4f99-9782-72d63ebacde9|通信/信息系统]]角度解决这个问题
 
   - [[notes/86fcabdd-a9bd-47a0-ad4a-296fbd89a9fa|通过加入情境、视听信息来强化符号的记忆]]
 

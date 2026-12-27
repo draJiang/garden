@@ -36,17 +36,17 @@ maturity: "evergreen"
 
 ![](https://media.heptabase.com/v1/images/3120a828-7e72-4637-aaff-ff8b5d72a2b3/cec1c0dc-dcd4-4b83-936f-dad81c0cdd49/image.png#center){width=40%}
 
-完成了卡片笔记的学习并投入使用，[[posts/d387058d-6ac5-47a1-8266-1cb76c1c34b7|还完成了一次分享]]。
+完成了卡片笔记的学习并投入使用，[[posts/card-notes|还完成了一次分享]]。
 
 ![](https://media.heptabase.com/v1/images/3120a828-7e72-4637-aaff-ff8b5d72a2b3/d7932d91-5768-4029-8965-54b8de37a4a4/image.png)
 
-设计系统、原子设计方面，带领团队建立了 Figma 组件库，并分享了[[posts/4fe942a5-93d7-4427-acbb-50f0c4550ea3|组件库的搭建经验与优化方法]]
+设计系统、原子设计方面，带领团队建立了 Figma 组件库，并分享了[[posts/figma-component-library-usability|组件库的搭建经验与优化方法]]
 
 此外，年中从 0 到 1 开始使用 Figma，截止目前已产出 [4 款 Figma 插件](https://www.figma.com/@jiangzilong)，结合插件的开发，学习了 React 框架，对于设计、技术领域的组件思维均有了进一步的理解。
 
 ![](https://media.heptabase.com/v1/images/3120a828-7e72-4637-aaff-ff8b5d72a2b3/59c1817f-e378-4da3-87f9-539243e07c98/image.png)
 
-演讲能力方面，共复盘了 23 场知识分享、月报内容的演讲，并总结输出了[[posts/2513a1f4-bd7e-4dfd-9fa1-0b0e44e11f89|演讲自查清单]]。
+演讲能力方面，共复盘了 23 场知识分享、月报内容的演讲，并总结输出了[[posts/presentation-self-checklist|演讲自查清单]]。
 
 ![](https://media.heptabase.com/v1/images/3120a828-7e72-4637-aaff-ff8b5d72a2b3/503b4a2c-48ca-421a-881b-c852924144d5/image.png)
 

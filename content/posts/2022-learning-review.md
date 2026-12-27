@@ -10,11 +10,11 @@ maturity: "evergreen"
 
 ## 计划实现情况
 
-在 [[posts/42751971-c06d-48a3-a738-9897cd2f6dcb|2021 学习总结]]中做了一些计划，复盘一下实现情况
+在 [[posts/2021-learning-review|2021 学习总结]]中做了一些计划，复盘一下实现情况
 
 > 继续沉淀笔记，其中工作相关的内容梳理进《交互设计工作手册》，设计系统相关的方法论也需持续思考更新
 
-2022 有继续完善工作流程，而且将「手册」升级为「系统」，其中的差异是「系统」不止包含方法论，还包含辅助方法论的**工具**。相关文章：[[posts/fb4e712f-1d93-4e57-871d-fb9afaa11b06|使用说明书]]
+2022 有继续完善工作流程，而且将「手册」升级为「系统」，其中的差异是「系统」不止包含方法论，还包含辅助方法论的**工具**。相关文章：[[posts/how-to-work-with-me|使用说明书]]
 
 ![](https://media.heptabase.com/v1/images/3120a828-7e72-4637-aaff-ff8b5d72a2b3/e1e49bf7-040d-4925-8310-01ba2b3af176/CleanShot2023-01-0318.36.04.png)
 
@@ -38,7 +38,7 @@ Figma 插件没有做更多、更复杂，但是 React 能力的确有增长，�
 
 ![](https://media.heptabase.com/v1/images/3120a828-7e72-4637-aaff-ff8b5d72a2b3/9478d2f4-6ff6-4c76-8ecc-154e7e40d0eb/CleanShot2023-01-0223.17.15.png)
 
-开始学习计算机先驱的思想，并开始思考自己的[[notes/32ee5ebe-b846-4be0-85e0-5dda2ff9cc89|愿景]]。相关文章：[[posts/70d135fe-99ad-4e85-b2ab-e13db6965f05|我的愿景：动态媒介]]。
+开始学习计算机先驱的思想，并开始思考自己的[[notes/32ee5ebe-b846-4be0-85e0-5dda2ff9cc89|愿景]]。相关文章：[[posts/my-vision-dynamic-media|我的愿景：动态媒介]]。
 
 要做好人机交互有 3 个领域要研究
 
@@ -52,14 +52,14 @@ Figma 插件没有做更多、更复杂，但是 React 能力的确有增长，�
 
 ## 工具效率
 
-使用 React 开发了第一个相对复杂的需要处理页面路由的产品——[[notes/b81a2f54-ec5b-4de0-9e97-ab841c0e18f9|个人数字花园]]，收获不少新知识。另外自己开发的 [[posts/4feb6e24-7fd9-4ec6-8d14-858a17de6828|Figma 插件]]和 [Figma 备份工具](https://github.com/draJiang/Figma-backup)也在网易互娱技术成果社区获得了推荐。
+使用 React 开发了第一个相对复杂的需要处理页面路由的产品——[[notes/b81a2f54-ec5b-4de0-9e97-ab841c0e18f9|个人数字花园]]，收获不少新知识。另外自己开发的 [[posts/figma-plugin-development-notes|Figma 插件]]和 [Figma 备份工具](https://github.com/draJiang/Figma-backup)也在网易互娱技术成果社区获得了推荐。
 
 将 Notion 的组织方式全面换为 [[notes/08d9a517-f7eb-4bdf-8ee2-ec23d60471d3|PARA]] ，目前使用的感受挺好的。
 
 ## 通用技能
 
 看了月维的学习观等系列课程，对于学习与[[notes/be28fdfa-e5b8-470b-bab6-42f25109a531|认知心理学]]有了更多认识，修正了自己在学习上的[[notes/e5eb0c16-5cff-4522-94df-726b6a8b335d|一些误区]]。
-相关文章：[[posts/32c84669-09ce-4cd4-a0d9-3e7c25c3c403|学习”学习”]]
+相关文章：[[posts/learning-how-to-learn|学习”学习”]]
 
 英语学习方面，用 Anki 背了 **500+** 单词；并且开始[[notes/66ba4d0a-0c1e-4334-b0a4-ccc98a7c15c3|在 Duolingo 学习英语]]，喜欢这种学习方式，挺有效的。
 
@@ -67,7 +67,7 @@ Figma 插件没有做更多、更复杂，但是 React 能力的确有增长，�
 
 和团队一起搭建设计系统（组件库），并输出了一些心得：
 
-- [[posts/4fe942a5-93d7-4427-acbb-50f0c4550ea3|Figma 组件库搭建与易用性优化]]
+- [[posts/figma-component-library-usability|Figma 组件库搭建与易用性优化]]
 
 - [[notes/7776d9f2-8c4d-4529-9239-141d197fbe56|设计系统是一个知识生产和应用的系统。]]
 
@@ -77,11 +77,11 @@ Figma 插件没有做更多、更复杂，但是 React 能力的确有增长，�
 
 在公司内部也发布了不少文章和做了一些演讲，而且真的有影响到其他同学（看到实际工作中、月汇报中有用到相关的思路或提及）包括
 
-- [[posts/a4924256-eae9-43fd-9765-2bf5484b55ca|四步将方案述求转为设计方案]]
+- [[posts/four-steps-to-design-solutions|四步将方案述求转为设计方案]]
 
-- [[posts/46cc0007-62cc-4f14-a393-1dfd8f41db4e|回归测试思路在设计中的应用]]
+- [[posts/regression-testing-in-design|回归测试思路在设计中的应用]]
 
-魔形智能编辑器初版上线，对我来说是一个很特别的项目，因为我不止担任了交互设计的工作，还包括产品策划的角色。有非常多收获：[[posts/735155aa-a2b6-4332-8a02-83b6bf526edd|魔形智能编辑器项目总结]]。
+魔形智能编辑器初版上线，对我来说是一个很特别的项目，因为我不止担任了交互设计的工作，还包括产品策划的角色。有非常多收获：[[posts/moxing-smart-editor-retrospective|魔形智能编辑器项目总结]]。
 
 ## 2023 学习目标
 

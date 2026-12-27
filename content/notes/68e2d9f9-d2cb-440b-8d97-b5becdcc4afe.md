@@ -18,4 +18,4 @@ updatedTime: "2023-04-12T08:35:25.586Z"
 
 ChatGPT 也赋予了人们构建自己的工具能力
 
-- [[posts/525448a5-5898-40cb-81e8-ef318f6c7275|使用 ChatGPT 辅助学习——为自己找一个老师]]
+- [[posts/learning-with-chatgpt-as-a-tutor|使用 ChatGPT 辅助学习——为自己找一个老师]]

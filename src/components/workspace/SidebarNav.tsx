@@ -59,8 +59,8 @@ export function SidebarNav({ aboutTitle, groups, onNavigate }: SidebarNavProps) 
               </h2>
               <ul className="flex flex-col gap-1 px-1.5">
                 {group.posts.map((post) => {
-                  const href = `/posts/${post.slug}`;
-                  const active = pathname === href;
+                  const href = `/${post.slug}/`;
+                  const active = pathname === normalizePath(href);
                   return (
                     <li key={post.slug}>
                       <Link

@@ -40,7 +40,7 @@ maturity: "evergreen"
 
 ## 产品
 
-做了一款英语学习插件—— [[posts/2d4a5130-ce79-4532-89e6-f1e81d300716|Scouter]]，开始接触 Chrome 插件的开发，也是一款利用了 Open API 的工具，可以将过往累积的设计知识和最近学习的计算机先驱的思想、对 AI 的理解结合在这一个产品中，过程感觉非常爽（就是用户量感人😅）。
+做了一款英语学习插件—— [[posts/scouter|Scouter]]，开始接触 Chrome 插件的开发，也是一款利用了 Open API 的工具，可以将过往累积的设计知识和最近学习的计算机先驱的思想、对 AI 的理解结合在这一个产品中，过程感觉非常爽（就是用户量感人😅）。
 
 ![](https://jiangzilong-image.oss-cn-beijing.aliyuncs.com/uPic/CleanShot2023-05-0122.39.26@2x20230507221900.png)
 
@@ -60,11 +60,11 @@ maturity: "evergreen"
 
 ## 文章
 
-- [[posts/cacc6dc6-1209-42d1-b34c-d1b828a3ebc3|2022 学习总结]]
+- [[posts/2022-learning-review|2022 学习总结]]
 
-- 写了[[posts/29fbc0f9-653a-4a74-84b5-428992d4d1ab|我对 PARA 的理解与实践]]，迭代了 Notion 的使用方式。
+- 写了[[posts/understanding-and-practicing-para|我对 PARA 的理解与实践]]，迭代了 Notion 的使用方式。
 
-- [[posts/525448a5-5898-40cb-81e8-ef318f6c7275|使用 ChatGPT 辅助学习——为自己找一个老师]]
+- [[posts/learning-with-chatgpt-as-a-tutor|使用 ChatGPT 辅助学习——为自己找一个老师]]
 
 ## 后续计划
 
@@ -72,7 +72,7 @@ maturity: "evergreen"
 
 - [[notes/8cc50ba9-06ee-4452-911d-3459b4953448|Heptabase 背后的方法论]]
 
-- [[posts/2d4a5130-ce79-4532-89e6-f1e81d300716|Scouter]]（会写一些背后的设计思考，以及我如何将计算机先驱的思想结合到这款产品中）
+- [[posts/scouter|Scouter]]（会写一些背后的设计思考，以及我如何将计算机先驱的思想结合到这款产品中）
 
 - 一款 Chrome 插件正在开发中，期望 6 月前能上线。
 

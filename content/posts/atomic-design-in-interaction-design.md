@@ -8,7 +8,7 @@ category: "产品设计"
 maturity: "evergreen"
 ---
 
-我们之前讨论过原子设计在[[posts/4fe942a5-93d7-4427-acbb-50f0c4550ea3|设计系统]]中的应用，还包括在[[posts/d387058d-6ac5-47a1-8266-1cb76c1c34b7|学习笔记]]、[[posts/b9894cda-3a85-44c2-a711-5c8bfdad891f|工作效率领域]]的应用，今天想分享下原子设计原则在具体的方案设计中的应用。
+我们之前讨论过原子设计在[[posts/figma-component-library-usability|设计系统]]中的应用，还包括在[[posts/card-notes|学习笔记]]、[[posts/atomic-design-and-productivity-tools|工作效率领域]]的应用，今天想分享下原子设计原则在具体的方案设计中的应用。
 
 ## 是什么
 

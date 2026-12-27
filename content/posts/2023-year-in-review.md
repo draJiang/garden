@@ -10,9 +10,9 @@ maturity: "evergreen"
 
 2023 年过去了，这一年我没有上班，生活方式和之前有了翻天覆地的变化。
 
-先复盘一下[[posts/cacc6dc6-1209-42d1-b34c-d1b828a3ebc3|先前制定的目标]]。
+先复盘一下[[posts/2022-learning-review|先前制定的目标]]。
 
-英语学习虽然没有通关 Duolingo，但掌握了很有用的一个学习方法——[[notes/58db49b3-7388-46c4-99d4-63d8dbec2cf2|沉浸式语言学习]]，开始有意识地进行英文阅读练习，目前效果不错。Anki 的单词卡片数量完成了目标，达到了 1293 个，期间为了方便自己制卡还开发了 [[posts/2d4a5130-ce79-4532-89e6-f1e81d300716|Scouter]]，它可以快速获取单词的发音、相关图片、例句等信息并一键添加到 Anki 中，这款产品对我还有另一个重要的意义待会会介绍。
+英语学习虽然没有通关 Duolingo，但掌握了很有用的一个学习方法——[[notes/58db49b3-7388-46c4-99d4-63d8dbec2cf2|沉浸式语言学习]]，开始有意识地进行英文阅读练习，目前效果不错。Anki 的单词卡片数量完成了目标，达到了 1293 个，期间为了方便自己制卡还开发了 [[posts/scouter|Scouter]]，它可以快速获取单词的发音、相关图片、例句等信息并一键添加到 Anki 中，这款产品对我还有另一个重要的意义待会会介绍。
 
 计算机先驱的学习方面，把 [[notes/de914081-b034-4c80-9a3f-4d8bcf3338be|Douglas Engelbart]]、[[notes/243e776f-c21a-4821-99e2-cfe0a399737d|Alan Kay]]、[[notes/e915ff1c-2850-4891-8375-173303a41118|Theodor Holm Nelson]] 的一些文章都看了一下，对他们要做的事情有了大概的了解，比较深入的是 [[notes/243e776f-c21a-4821-99e2-cfe0a399737d|Alan Kay]]，可能是关于他的资料比较多的缘故，以及他对计算机与教育的思想我更加感兴趣。
 
@@ -24,7 +24,7 @@ maturity: "evergreen"
 
 一年没有上班，工作几年的存款很快就被购物节、旅行、家装等大头消耗掉了。为了缓解收入焦虑以及不让自己对工作过于陌生，期间接了几个设计外包，累积的收入刚好可以把每月的社保给抵消掉（是的，社保我还是没有停），维持生活更多地还是来自家人的资助。
 
-今年开始做副业，前面提到的 [[posts/2d4a5130-ce79-4532-89e6-f1e81d300716|Scouter]] 以及其他几个[[notes/3dd9a603-a7f3-44e9-a6d7-cd2ebda08952|小工具]]帮我获得了 50USD 的收入，前几天用这笔钱在 [bandcamp.com](bandcamp.com) 上买了一张喜欢的专辑，算是跑通了副业的整个流程，虽然钱不多但我有很重要的意义，我做的东西不再是「玩具」成为了有人愿意付费的「工具」。
+今年开始做副业，前面提到的 [[posts/scouter|Scouter]] 以及其他几个[[notes/3dd9a603-a7f3-44e9-a6d7-cd2ebda08952|小工具]]帮我获得了 50USD 的收入，前几天用这笔钱在 [bandcamp.com](bandcamp.com) 上买了一张喜欢的专辑，算是跑通了副业的整个流程，虽然钱不多但我有很重要的意义，我做的东西不再是「玩具」成为了有人愿意付费的「工具」。
 
 ## 生活
 
@@ -40,29 +40,29 @@ maturity: "evergreen"
 
 上班时会和同事在吃饭时间交流自己的想法和见闻，离职后开始经营自己的 [Twitter](https://twitter.com/arui_kisi) 来填补口头交流的空缺，主要分享自己正在学习的东西、音乐和其他想法。Twitter 负责轻量的输出，难度更大的是写作，主要集中在对学习方法和产品的研究：
 
-- 🌲 [[posts/def825dc-4527-4606-a436-4f888f44c5ee|关于注意力的方法及其有效性的思考]]
+- 🌲 [[posts/thoughts-on-attention-methods|关于注意力的方法及其有效性的思考]]
 
-- 🌲 [[posts/ce1d7e60-7bfd-4e08-8c63-4e29939db5c2|生成学习方法]]
+- 🌲 [[posts/generative-learning-methods|生成学习方法]]
 
-- 🌲 [[posts/3ab6c200-5853-495f-882e-6841b2be6b4a|Scouter：学习 YC 课程后我做了什么]]
+- 🌲 [[posts/scouter-after-yc-startup-school|Scouter：学习 YC 课程后我做了什么]]
 
-- 🌲 [[posts/08e7b992-2023-4647-af1f-8ce492a046dd|我的一些记忆碎片和想法]]
+- 🌲 [[posts/memory-fragments-and-thoughts|我的一些记忆碎片和想法]]
 
 - 🌲 [[notes/4ef790b3-6e6a-4dc1-a1c0-f77b8889de29|远程工作求职经历]]
 
-- 🌲 [[posts/84a6862b-f719-4c3b-b994-ef5a2cce9b37|我如何做读书笔记]]
+- 🌲 [[posts/how-i-take-reading-notes|我如何做读书笔记]]
 
-- 🌲 [[posts/2d4a5130-ce79-4532-89e6-f1e81d300716|Scouter]] —— 语言学习工具
+- 🌲 [[posts/scouter|Scouter]] —— 语言学习工具
 
-- 🌲 [[posts/7cf7c857-da21-4cb6-8316-e6a6415386c9|离职半年的收获]]
+- 🌲 [[posts/six-months-after-quitting|离职半年的收获]]
 
-- 🌲 [[posts/fa697159-324f-41eb-9527-cd5b1dd293a6|产品设计中的负担]]
+- 🌲 [[posts/burden-in-product-design|产品设计中的负担]]
 
-- 🌲 [[posts/525448a5-5898-40cb-81e8-ef318f6c7275|使用 ChatGPT 辅助学习——为自己找一个老师]]
+- 🌲 [[posts/learning-with-chatgpt-as-a-tutor|使用 ChatGPT 辅助学习——为自己找一个老师]]
 
-- 🌲 [[posts/29fbc0f9-653a-4a74-84b5-428992d4d1ab|我对 PARA 的理解与实践]]
+- 🌲 [[posts/understanding-and-practicing-para|我对 PARA 的理解与实践]]
 
-产品方面，一个是前面提到的语言学习工具 [[posts/2d4a5130-ce79-4532-89e6-f1e81d300716|Scouter]]，还有一个时间管理工具 [Tomato Bank](https://chromewebstore.google.com/detail/tomato-bank/algkhaamdlojfhnpafcjcodjfgbdnfdg?hl=zh-CN)，都是首先基于我自己的需求出发的工具。
+产品方面，一个是前面提到的语言学习工具 [[posts/scouter|Scouter]]，还有一个时间管理工具 [Tomato Bank](https://chromewebstore.google.com/detail/tomato-bank/algkhaamdlojfhnpafcjcodjfgbdnfdg?hl=zh-CN)，都是首先基于我自己的需求出发的工具。
 
 ![](https://jiangzilong-image.oss-cn-beijing.aliyuncs.com/uPic/CleanShot2023-08-0823.22.29@2x20230808232234.png)
 
