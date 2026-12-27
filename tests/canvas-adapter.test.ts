@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { applyBoardEdit, computeGroupFrame, type BoardScene } from "@quipu/ui";
+import { partitionGroupSelection } from "@quipu/ui/engine/board-group-geometry";
 import {
   applyBoardEditToCanvas,
   canvasToBoardScene,
@@ -365,4 +367,50 @@ test("applyBoardEditToCanvas losslessly syncs full editing: edges, groups, text 
     ["n2", "t1"],
   );
   assert.equal(doc.edges.length, 0);
+});
+
+test("creating an outer group around a selected group preserves the inner group in BoardScene and JSON Canvas", () => {
+  const baseCanvas: JsonCanvasDocument = {
+    nodes: [
+      { id: "c1", type: "text", x: 100, y: 100, width: 120, height: 80, text: "One" },
+      { id: "c2", type: "text", x: 260, y: 100, width: 120, height: 80, text: "Two" },
+      { id: "ext", type: "text", x: 520, y: 100, width: 120, height: 80, text: "Outside" },
+      { id: "g1", type: "group", x: 80, y: 80, width: 320, height: 120, label: "Inner", color: "5" },
+    ],
+    edges: [
+      { id: "ge", fromNode: "g1", fromSide: "right", toNode: "ext", toSide: "left" },
+    ],
+  };
+
+  const scene: BoardScene = canvasToBoardScene(baseCanvas);
+  const partition = partitionGroupSelection(scene.groups, ["c1", "c2", "ext"], ["g1"]);
+  assert.deepEqual(partition.rootGroupIds, ["g1"]);
+  assert.deepEqual(partition.directCardIds, ["ext"]);
+
+  const outerFrame = computeGroupFrame(
+    scene.cards,
+    [...partition.directCardIds, ...partition.protectedCardIds],
+    scene.groups,
+    partition.protectedGroupIds,
+  )!;
+  const edit = {
+    type: "create-group" as const,
+    group: { id: "outer", name: "Outer", nodeIds: partition.directCardIds, ...outerFrame },
+  };
+
+  const nextScene = applyBoardEdit(scene, edit);
+  const nextCanvas = applyBoardEditToCanvas(baseCanvas, edit);
+
+  assert.deepEqual(nextScene.groups.map((g) => g.id), ["g1", "outer"]);
+  assert.deepEqual(nextScene.groups.find((g) => g.id === "g1")?.nodeIds, ["c1", "c2"]);
+  assert.deepEqual(nextScene.groups.find((g) => g.id === "outer")?.nodeIds, ["ext"]);
+  assert.equal(nextScene.edges.length, 1);
+
+  assert.deepEqual(
+    nextCanvas.nodes.filter((n) => n.type === "group").map((n) => n.id),
+    ["g1", "outer"],
+  );
+  assert.equal(nextCanvas.nodes.find((n) => n.id === "g1")?.label, "Inner");
+  assert.equal(nextCanvas.nodes.find((n) => n.id === "g1")?.color, "5");
+  assert.equal(nextCanvas.edges.length, 1);
 });
