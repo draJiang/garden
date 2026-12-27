@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { PanelLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,13 +51,7 @@ export function AppShell({
             style={{ width: sidebarWidth }}
             className="flex h-full flex-col bg-sidebar text-sidebar-foreground"
           >
-            <div className="flex h-10 shrink-0 items-center justify-between border-b border-sidebar-border bg-muted/30 px-2.5">
-              <Link
-                href="/"
-                className="truncate text-sm font-medium tracking-[-0.01em] text-foreground transition-opacity hover:opacity-80 select-none"
-              >
-                {siteName}
-              </Link>
+            <div className="flex h-10 shrink-0 items-center border-b border-sidebar-border bg-muted/30 px-2.5">
               <Button
                 type="button"
                 variant="ghost"
@@ -93,15 +86,7 @@ export function AppShell({
       <Sheet open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
         <SheetContent side="left" className="p-0 lg:hidden">
           <SheetHeader>
-            <SheetTitle>
-              <Link
-                href="/"
-                onClick={() => setMobileDrawerOpen(false)}
-                className="text-sm font-medium tracking-[-0.01em] text-foreground select-none"
-              >
-                {siteName}
-              </Link>
-            </SheetTitle>
+            <SheetTitle className="sr-only">{siteName}</SheetTitle>
             <SheetDescription>Browse posts and switch theme</SheetDescription>
           </SheetHeader>
           <SidebarNav
